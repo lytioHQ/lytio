@@ -148,6 +148,22 @@ def test_record_event_is_idempotent():
     assert len(session.added) == 1
 
 
+def test_growth_event_api_route_is_registered():
+    import os
+    os.environ.setdefault("DEEPSEEK_API_KEY", "test-only-import")
+    from app.main import app
+    paths = set()
+    stack = list(app.routes)
+    while stack:
+        route = stack.pop()
+        if hasattr(route, "original_router"):
+            stack.extend(route.original_router.routes)
+        elif hasattr(route, "routes"):
+            stack.extend(route.routes)
+        elif hasattr(route, "path"):
+            paths.add(route.path)
+    assert "/api/growth/events" in paths
+
 def test_growth_event_model_has_dedup_and_test_partition_columns():
     table = GrowthEvent.__table__
     names = {column.name for column in table.columns}
@@ -170,8 +186,3 @@ def test_growth_event_model_has_dedup_and_test_partition_columns():
         "created_at",
     }.issubset(names)
     assert table.columns["client_event_id"].unique is True
-
-
-
-
-
