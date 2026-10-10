@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { TOKEN_KEY } from "@/lib/apiFetch";
+import { trackGrowthEvent } from "@/lib/growthTracking";
 import { UILanguage, ReportLanguage, SUPPORTED_REPORT_LANGS, getReportLang, resolveInitialUiLang, persistUiLang } from "@/lib/i18n";
 
 interface UploadResult { original_filename: string; saved_filename: string; file_size: number; status: string; }
@@ -107,6 +108,7 @@ export function useAnalysisPipeline(options?: PipelineOptions) {
       const j = await r.json();
       if (!r.ok) { setError(j.detail || "Upload failed"); setFailed(true); return; }
       setUploadResult(j); setFile(null);
+      trackGrowthEvent("workbook_uploaded", { file_size: j.file_size || 0 }, { projectId });
       if (fileInputRef.current) fileInputRef.current.value = "";
       await runPipeline(j.saved_filename);
     } catch { setError("Upload failed."); setFailed(true); }
@@ -219,6 +221,7 @@ export function useAnalysisPipeline(options?: PipelineOptions) {
         setSaved(true);
         onComplete?.(j);
       }
+      trackGrowthEvent("analysis_result_viewed", { direction: analysisDirection || "overview" }, { projectId });
       setStage("done");
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Analysis not complete");
@@ -240,3 +243,4 @@ export function useAnalysisPipeline(options?: PipelineOptions) {
     stage, failed,
   };
 }
+

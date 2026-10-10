@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { TOKEN_KEY, apiFetch } from "@/lib/apiFetch";
+import { trackGrowthEvent } from "@/lib/growthTracking";
 import { useAuth } from "@/lib/AuthContext";
 import { localeForLang, t, UILanguage } from "@/lib/i18n";
 import { useUiLang } from "@/lib/useUiLang";
@@ -126,6 +127,7 @@ export default function ProjectDashboard() {
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
         body: JSON.stringify({ original_filename: up.original_filename, saved_filename: up.saved_filename }),
       });
+      trackGrowthEvent("workbook_uploaded", {}, { projectId: Number(id) });
       setProject((p) => p ? { ...p, original_filename: up.original_filename, saved_filename: up.saved_filename, status: "ready" } : p);
     } catch { /* ignore */ }
     finally { setUploading(false); }
@@ -592,3 +594,4 @@ export default function ProjectDashboard() {
     </main>
   );
 }
+

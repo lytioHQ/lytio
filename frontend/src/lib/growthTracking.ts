@@ -1,0 +1,130 @@
+"use client";
+
+const ATTRIBUTION_KEY = "lytio.growth.attribution.v1";
+const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
+
+export type GrowthEventName =
+  | "landing_view"
+  | "register"
+  | "login"
+  | "demo_open"
+  | "project_created"
+  | "workbook_uploaded"
+  | "analysis_started"
+  | "analysis_result_viewed"
+  | "feedback_submitted";
+
+export interface GrowthAttribution {
+  source: string | null;
+  campaign: string | null;
+  content: string | null;
+  referrer: string | null;
+  landing_page: string;
+  captured_at: string;
+}
+
+function safeUrl(value: string | null): string | null {
+  if (!value) return null;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
+  } catch {
+    return null;
+  }
+}
+
+function clean(value: string | null | undefined, max = 120): string | null {
+  if (!value) return null;
+  const result = value.trim();
+  if (!result || result.length > max) return null;
+  return result;
+}
+
+export function captureAttribution(search: string = window.location.search): GrowthAttribution | null {
+  const params = new URLSearchParams(search);
+  const current = safeUrl(window.location.href) || "/";
+  const attribution: GrowthAttribution = {
+    source: clean(params.get("utm_source")),
+    campaign: clean(params.get("utm_campaign")),
+    content: clean(params.get("utm_content")),
+    referrer: safeUrl(params.get("referrer") || document.referrer),
+    landing_page: current,
+    captured_at: new Date().toISOString(),
+  };
+  const hasCampaign = !!(attribution.source || attribution.campaign || attribution.content);
+  const existing = readAttribution();
+  const next = hasCampaign ? attribution : existing;
+  if (!next) return null;
+  try {
+    localStorage.setItem(ATTRIBUTION_KEY, JSON.stringify(next));
+  } catch {
+    /* attribution is non-critical */
+  }
+  return next;
+}
+
+export function readAttribution(): GrowthAttribution | null {
+  try {
+    const raw = localStorage.getItem(ATTRIBUTION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed as GrowthAttribution : null;
+  } catch {
+    return null;
+  }
+}
+
+function clientId(prefix: string): string {
+  const random = typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID().replace(/-/g, "")
+    : `${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+  return `${prefix}_${Date.now().toString(36)}_${random}`.slice(0, 100);
+}
+
+function isTestEnvironment(): boolean {
+  if (typeof window === "undefined") return false;
+  if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") return true;
+  try {
+    return localStorage.getItem("lytio.growth.test") === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function trackGrowthEvent(
+  eventName: GrowthEventName,
+  properties: Record<string, string | number | boolean | null> = {},
+  options: { projectId?: number | null } = {},
+): void {
+  if (typeof window === "undefined") return;
+  const attribution = readAttribution() || captureAttribution("");
+  const sessionId = sessionStorage.getItem("lytio.growth.session");
+  const nextSessionId = sessionId || clientId("session");
+  if (!sessionId) {
+    try { sessionStorage.setItem("lytio.growth.session", nextSessionId); } catch { /* ignore */ }
+  }
+  const payload = {
+    client_event_id: clientId("evt"),
+    event_name: eventName,
+    ...attribution,
+    session_id: nextSessionId,
+    anonymous_id: localStorage.getItem("lytio.growth.anonymous") || null,
+    project_id: options.projectId ?? null,
+    is_test: isTestEnvironment(),
+    occurred_at: new Date().toISOString(),
+    properties,
+  };
+  try {
+    const anonymousId = localStorage.getItem("lytio.growth.anonymous") || clientId("anon");
+    localStorage.setItem("lytio.growth.anonymous", anonymousId);
+  } catch { /* ignore */ }
+
+  // Fire-and-forget by design. Analytics must never break the product path.
+  fetch(`${API}/api/growth/events`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    keepalive: true,
+  }).catch(() => {});
+}

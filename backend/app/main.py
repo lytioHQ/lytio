@@ -10,6 +10,7 @@ import app.models.audit_log  # noqa: F401  ensure table creation
 import app.models.analysis_job  # noqa: F401  ensure table creation
 import app.models.action_item  # noqa: F401  ensure table creation
 import app.models.business_memory  # noqa: F401  ensure table creation
+import app.models.growth_event  # noqa: F401  ensure table creation
 from app.core.logging_config import logger
 
 from fastapi import FastAPI, Request
@@ -26,6 +27,7 @@ from app.api.analysis_jobs import router as analysis_jobs_router
 from app.api.verification import router as verification_router
 from app.api.action_items import router as action_items_router
 from app.api.business_memory import router as business_memory_router
+from app.api.growth import router as growth_router
 
 
 @asynccontextmanager
@@ -144,3 +146,5 @@ async def ai_policy():
         "privacy": "All projects are private to their owner. No cross-account access.",
         "encryption": "Files are stored securely and accessed only through authenticated APIs.",
     }
+
+

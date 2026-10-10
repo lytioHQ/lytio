@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { t, UILanguage } from "@/lib/i18n";
+import { captureAttribution, trackGrowthEvent } from "@/lib/growthTracking";
 import { formatNumber } from "@/lib/formatNumber";
 import { Button, Card } from "@/components/ui";
 import primaryLogo from "../../../../public/logo/lytio-primary-light.svg";
@@ -34,6 +36,10 @@ const STEP_TINTS = [
 export default function LandingPage({ lang }: { lang: UILanguage }) {
   const T = (key: string, params?: Record<string, string | number>) => t(lang, key, params);
   const router = useRouter();
+  useEffect(() => {
+    captureAttribution();
+    trackGrowthEvent("landing_view");
+  }, []);
   // Single source of truth: the same demo snapshot used by /demo (generated
   // from the real production pipeline). No hand-written mock numbers.
   const latest = demoLatestPeriod();
@@ -347,3 +353,5 @@ export default function LandingPage({ lang }: { lang: UILanguage }) {
     </main>
   );
 }
+
+
