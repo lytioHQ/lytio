@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.schemas.growth import GrowthEventCreate
-from app.services import auth_service, growth_event_service
+from app.services import auth_service, feature_flags, growth_event_service
 
 router = APIRouter(prefix="/api/growth", tags=["growth"])
 

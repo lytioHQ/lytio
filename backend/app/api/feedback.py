@@ -5,7 +5,7 @@ from app.api.deps import get_current_user, require_admin
 from app.core.database import get_db
 from app.models.user import User
 from app.schemas.feedback import FeedbackCreate, FeedbackResponse, FeedbackUpdate
-from app.services import auth_service, feedback_service
+from app.services import auth_service, feature_flags, feedback_service
 
 router = APIRouter(tags=["feedback"])
 admin_router = APIRouter(prefix="/api/admin/feedback", tags=["feedback_admin"])

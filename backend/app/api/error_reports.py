@@ -5,7 +5,7 @@ from app.api.deps import get_current_user
 from app.core.database import get_db
 from app.models.user import User
 from app.schemas.error_report import ErrorReportCreate
-from app.services import error_monitoring_service
+from app.services import error_monitoring_service, feature_flags
 
 router = APIRouter(prefix="/api/error-reports", tags=["error_monitoring"])
 

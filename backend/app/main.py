@@ -33,6 +33,7 @@ from app.api.growth import router as growth_router
 from app.api.feedback import router as feedback_router, admin_router as feedback_admin_router
 from app.api.analytics import admin_router as analytics_admin_router
 from app.api.error_reports import router as error_reports_router
+from app.api.config import router as config_router
 
 
 @asynccontextmanager
@@ -111,6 +112,7 @@ app.include_router(feedback_router)
 app.include_router(feedback_admin_router)
 app.include_router(analytics_admin_router)
 app.include_router(error_reports_router)
+app.include_router(config_router)
 
 
 @app.get("/")
