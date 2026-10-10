@@ -30,6 +30,7 @@ from app.api.action_items import router as action_items_router
 from app.api.business_memory import router as business_memory_router
 from app.api.growth import router as growth_router
 from app.api.feedback import router as feedback_router, admin_router as feedback_admin_router
+from app.api.analytics import admin_router as analytics_admin_router
 
 
 @asynccontextmanager
@@ -106,6 +107,7 @@ app.include_router(business_memory_router)
 app.include_router(growth_router)
 app.include_router(feedback_router)
 app.include_router(feedback_admin_router)
+app.include_router(analytics_admin_router)
 
 
 @app.get("/")
