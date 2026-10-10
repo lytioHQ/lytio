@@ -12,6 +12,7 @@ import app.models.action_item  # noqa: F401  ensure table creation
 import app.models.business_memory  # noqa: F401  ensure table creation
 import app.models.growth_event  # noqa: F401  ensure table creation
 import app.models.feedback  # noqa: F401  ensure table creation
+import app.models.error_report  # noqa: F401  ensure table creation
 from app.core.logging_config import logger
 
 from fastapi import FastAPI, Request
@@ -31,6 +32,7 @@ from app.api.business_memory import router as business_memory_router
 from app.api.growth import router as growth_router
 from app.api.feedback import router as feedback_router, admin_router as feedback_admin_router
 from app.api.analytics import admin_router as analytics_admin_router
+from app.api.error_reports import router as error_reports_router
 
 
 @asynccontextmanager
@@ -108,6 +110,7 @@ app.include_router(growth_router)
 app.include_router(feedback_router)
 app.include_router(feedback_admin_router)
 app.include_router(analytics_admin_router)
+app.include_router(error_reports_router)
 
 
 @app.get("/")

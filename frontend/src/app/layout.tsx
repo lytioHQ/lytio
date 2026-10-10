@@ -23,6 +23,7 @@ export const metadata: Metadata = {
 
 import { AuthProvider } from "@/lib/AuthContext";
 import FeedbackWidget from "@/components/FeedbackWidget";
+import ErrorMonitor from "@/components/ErrorMonitor";
 import HtmlLangSync from "@/components/HtmlLangSync";
 import { isUILanguage, UI_LANG_DETECT_COOKIE } from "@/lib/i18n";
 
@@ -41,6 +42,7 @@ export default async function RootLayout({
         <AuthProvider>
           {children}
           <FeedbackWidget />
+          <ErrorMonitor />
           <HtmlLangSync />
         </AuthProvider>
       </body>
