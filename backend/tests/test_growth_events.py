@@ -84,6 +84,25 @@ def test_event_payload_is_sanitized_and_properties_have_bounds():
     assert payload["properties"] == {"metric": "total_sales", "locale": "zh", "ok": 1.5}
 
 
+def test_growth_event_schema_rejects_undocumented_captured_at():
+    from pydantic import ValidationError
+
+    from app.schemas.growth import GrowthEventCreate
+
+    try:
+        GrowthEventCreate.model_validate(
+            {
+                "client_event_id": "evt_contract_001",
+                "event_name": "landing_view",
+                "captured_at": "2026-10-10T00:00:00Z",
+            }
+        )
+    except ValidationError:
+        pass
+    else:
+        raise AssertionError("captured_at must not re-enter the growth event contract")
+
+
 def test_event_payload_rejects_unknown_event_or_nonfinite_property():
     for invalid in (
         {"client_event_id": "evt_unique_001", "event_name": "made_up_event", "properties": {}},

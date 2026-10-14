@@ -36,6 +36,11 @@ from app.api.analytics import admin_router as analytics_admin_router
 from app.api.error_reports import router as error_reports_router
 from app.api.config import router as config_router
 from app.api.releases import admin_router as releases_admin_router
+from app.services.auth_service import validate_jwt_secret
+
+
+# Validate after dotenv loading and before the application can accept traffic.
+validate_jwt_secret()
 
 
 @asynccontextmanager

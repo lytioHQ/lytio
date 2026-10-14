@@ -31,10 +31,13 @@ async def create_event(
     current_user_id: int | None = Depends(optional_user_id),
 ):
     try:
+        # Identity is authoritative only when it comes from a verified token.
+        # A client-supplied user_id must never claim another account, and
+        # anonymous callers stay anonymous rather than inheriting body data.
         payload = growth_event_service.sanitize_event_payload(
             {
                 **data.model_dump(mode="json"),
-                "user_id": data.user_id if data.user_id is not None else current_user_id,
+                "user_id": current_user_id,
             }
         )
         event, created = await growth_event_service.record_event(db, payload)

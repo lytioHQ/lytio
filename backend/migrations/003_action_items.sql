@@ -28,3 +28,18 @@ CREATE TABLE IF NOT EXISTS action_items (
 CREATE INDEX IF NOT EXISTS ix_action_items_project_status ON action_items(project_id, status);
 CREATE INDEX IF NOT EXISTS ix_action_items_source_run ON action_items(source_run_id);
 CREATE INDEX IF NOT EXISTS ix_action_items_verification_run ON action_items(verification_run_id);
+
+-- BASELINE_ORM_COMPATIBILITY_BEGIN
+-- Baseline ORM create_all may have created action_items before this migration.
+-- Converge such tables to the canonical migration schema. These statements are
+-- additive/type-widening and contain no data backfill.
+ALTER TABLE action_items ALTER COLUMN recommendation_id TYPE TEXT;
+ALTER TABLE action_items ALTER COLUMN priority_snapshot TYPE TEXT;
+ALTER TABLE action_items ALTER COLUMN action_type TYPE TEXT;
+ALTER TABLE action_items ALTER COLUMN owner TYPE TEXT;
+ALTER TABLE action_items ALTER COLUMN action_type SET DEFAULT 'recommendation';
+ALTER TABLE action_items ALTER COLUMN status SET DEFAULT 'pending';
+ALTER TABLE action_items DROP CONSTRAINT IF EXISTS action_items_status_check;
+ALTER TABLE action_items ADD CONSTRAINT action_items_status_check
+  CHECK (status IN ('pending', 'completed', 'cancelled'));
+-- BASELINE_ORM_COMPATIBILITY_END

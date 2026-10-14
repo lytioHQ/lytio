@@ -50,8 +50,9 @@ Next.js + TypeScript + Tailwind（frontend）；FastAPI/Python + SQLAlchemy/asyn
 ## 当前状态
 - 已完成：Phase 3C-A/B/B.1 集成回滚点。
 - 已完成：Growth attribution/core events、Feedback persistence/admin inbox、Analytics、Error monitoring、Feature flags、Release records。
-- 已验证：focused tests、完整 regression、demo:check、TypeScript、Next production build、真实工作簿探针。
-- 已知问题：本地/生产闭环和浏览器持久化 UAT 未运行；未推送、未部署；pytest/Ruff 未安装。
+- 已完成：action_items Schema 漂移修复、Growth event 身份归属修复、生产 JWT secret fail-closed 修复。
+- 已验证：Plan A、Git 历史源码重建的 Plan B、浏览器 E1–E8、11 个 focused backend runners、TypeScript、Next build、demo:check、Growth identity API 测试、JWT fail-closed 测试。
+- 已知问题：commit/push/merge/deploy 未授权；真实容器 live API smoke 因 Docker daemon 不可用未重跑；pytest/Ruff 未安装。
 
 ## 维护规则
 - 新决策、新坑、进度变化时更新本文件。

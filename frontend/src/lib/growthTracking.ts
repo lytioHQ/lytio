@@ -99,6 +99,16 @@ export function trackGrowthEvent(
 ): void {
   if (typeof window === "undefined") return;
   const attribution = readAttribution() || captureAttribution("");
+  // Send only documented attribution dimensions; the API contract rejects extra fields.
+  const attributionPayload = attribution
+    ? {
+        source: attribution.source,
+        campaign: attribution.campaign,
+        content: attribution.content,
+        referrer: attribution.referrer,
+        landing_page: attribution.landing_page,
+      }
+    : {};
   const sessionId = sessionStorage.getItem("lytio.growth.session");
   const nextSessionId = sessionId || clientId("session");
   if (!sessionId) {
@@ -107,7 +117,7 @@ export function trackGrowthEvent(
   const payload = {
     client_event_id: clientId("evt"),
     event_name: eventName,
-    ...attribution,
+    ...attributionPayload,
     session_id: nextSessionId,
     anonymous_id: localStorage.getItem("lytio.growth.anonymous") || null,
     project_id: options.projectId ?? null,
