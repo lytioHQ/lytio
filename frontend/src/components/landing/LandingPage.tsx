@@ -353,5 +353,3 @@ export default function LandingPage({ lang }: { lang: UILanguage }) {
     </main>
   );
 }
-
-

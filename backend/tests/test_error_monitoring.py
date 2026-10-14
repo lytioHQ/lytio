@@ -115,7 +115,3 @@ def test_error_report_model_and_route_exist():
         elif hasattr(route, "path"):
             paths.add(route.path)
     assert "/api/error-reports" in paths
-
-
-
-

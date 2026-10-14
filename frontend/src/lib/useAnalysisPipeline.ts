@@ -243,4 +243,3 @@ export function useAnalysisPipeline(options?: PipelineOptions) {
     stage, failed,
   };
 }
-

@@ -133,4 +133,3 @@ async def update_feedback(db: AsyncSession, feedback: Feedback, changes: dict[st
     await db.commit()
     await db.refresh(feedback)
     return feedback
-

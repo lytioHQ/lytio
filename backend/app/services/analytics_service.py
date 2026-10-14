@@ -123,4 +123,3 @@ def feedback_summary(feedback_records: list[dict[str, Any]]) -> dict[str, Any]:
         "by_type": dict(sorted(by_type.items())),
         "processing_rate": _rate(processing, len(feedback_records)),
     }
-

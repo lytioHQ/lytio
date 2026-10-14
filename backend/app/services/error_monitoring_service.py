@@ -91,4 +91,3 @@ async def record_error(
     db.add(report)
     await db.commit()
     return report, True
-

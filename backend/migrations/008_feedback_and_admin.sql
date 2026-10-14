@@ -25,4 +25,3 @@ CREATE INDEX IF NOT EXISTS ix_feedback_user_id ON feedback(user_id);
 CREATE INDEX IF NOT EXISTS ix_feedback_status ON feedback(status);
 CREATE INDEX IF NOT EXISTS ix_feedback_priority ON feedback(priority);
 CREATE INDEX IF NOT EXISTS ix_users_is_admin ON users(is_admin);
-

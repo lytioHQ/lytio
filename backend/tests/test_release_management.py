@@ -120,4 +120,3 @@ def test_release_model_and_admin_routes_exist():
             paths.add(route.path)
     assert "/api/admin/releases" in paths
     assert "/api/admin/releases/{release_id}" in paths
-
