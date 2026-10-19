@@ -30,6 +30,8 @@ async def create_event(
     db: AsyncSession = Depends(get_db),
     current_user_id: int | None = Depends(optional_user_id),
 ):
+    if not feature_flags.is_enabled("growth_events_enabled"):
+        raise HTTPException(status_code=404, detail="Feature disabled")
     try:
         # Identity is authoritative only when it comes from a verified token.
         # A client-supplied user_id must never claim another account, and

@@ -30,6 +30,8 @@ async def submit_feedback(
     db: AsyncSession = Depends(get_db),
     user: User | None = Depends(optional_current_user),
 ):
+    if not feature_flags.is_enabled("feedback_backend_enabled"):
+        raise HTTPException(status_code=404, detail="Feature disabled")
     try:
         return await feedback_service.create_feedback(db, data.model_dump(), user)
     except ValueError as exc:
@@ -45,6 +47,8 @@ async def list_feedback(
     db: AsyncSession = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
+    if not feature_flags.is_enabled("feedback_backend_enabled"):
+        raise HTTPException(status_code=404, detail="Feature disabled")
     try:
         return await feedback_service.list_feedback(
             db,
@@ -64,6 +68,8 @@ async def update_feedback(
     db: AsyncSession = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
+    if not feature_flags.is_enabled("feedback_backend_enabled"):
+        raise HTTPException(status_code=404, detail="Feature disabled")
     feedback = await feedback_service.get_feedback(db, feedback_id)
     if not feedback:
         raise HTTPException(status_code=404, detail="Feedback not found")

@@ -3,11 +3,32 @@
 import os
 import sys
 from pathlib import Path
+from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.main import app
+from app.core.database import get_db
+from app.api.deps import get_current_user
 from app.services.feature_flags import FEATURE_FLAGS, all_flags, get_flag, is_enabled
+
+
+class FakeUser:
+    id = 7
+    email = "flag-test@example.invalid"
+
+
+def _client_with_fake_db():
+    def override_get_db():
+        yield None
+
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_current_user] = lambda: FakeUser()
+    return TestClient(app)
+
+
+def _unset_flag(name: str):
+    os.environ.pop(name, None)
 
 
 def test_flags_have_safe_defaults():
@@ -50,3 +71,48 @@ def test_feature_config_route_is_registered():
         elif hasattr(route, "path"):
             paths.add(route.path)
     assert "/api/config/features" in paths
+
+
+def test_disabled_growth_flag_blocks_public_event_ingestion():
+    client = _client_with_fake_db()
+    os.environ["GROWTH_FLAG_GROWTH_EVENTS_ENABLED"] = "false"
+    try:
+        response = client.post(
+            "/api/growth/events",
+            json={"client_event_id": "flag-disabled-event", "event_name": "landing_view"},
+        )
+        assert response.status_code == 404
+        assert response.json()["detail"] == "The requested resource was not found."
+    finally:
+        _unset_flag("GROWTH_FLAG_GROWTH_EVENTS_ENABLED")
+        app.dependency_overrides.clear()
+
+
+def test_disabled_feedback_flag_blocks_public_submission():
+    client = _client_with_fake_db()
+    os.environ["GROWTH_FLAG_FEEDBACK_BACKEND_ENABLED"] = "false"
+    try:
+        response = client.post(
+            "/api/feedback",
+            json={"type": "feature", "desc": "Flag enforcement test"},
+        )
+        assert response.status_code == 404
+        assert response.json()["detail"] == "The requested resource was not found."
+    finally:
+        _unset_flag("GROWTH_FLAG_FEEDBACK_BACKEND_ENABLED")
+        app.dependency_overrides.clear()
+
+
+def test_disabled_error_monitoring_flag_blocks_report_submission():
+    client = _client_with_fake_db()
+    os.environ["GROWTH_FLAG_ERROR_MONITORING_ENABLED"] = "false"
+    try:
+        response = client.post(
+            "/api/error-reports",
+            json={"category": "system", "message": "Flag enforcement test"},
+        )
+        assert response.status_code == 404
+        assert response.json()["detail"] == "The requested resource was not found."
+    finally:
+        _unset_flag("GROWTH_FLAG_ERROR_MONITORING_ENABLED")
+        app.dependency_overrides.clear()

@@ -70,6 +70,16 @@ export default function WorkspacePage() {
 
   useEffect(() => { if (!authLoading && !user) {} /* show landing page */ }, [authLoading, user, router]);
 
+  useEffect(() => {
+    if (authLoading || !user?.id) return;
+    const day = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    trackGrowthEvent(
+      "product_returned",
+      { locale: uiLang },
+      { eventId: `product-returned-${user.id}-${day}` },
+    );
+  }, [authLoading, user?.id, uiLang]);
+
   const token = typeof window !== "undefined" ? localStorage.getItem(TOKEN_KEY) : null;
 
   useEffect(() => {

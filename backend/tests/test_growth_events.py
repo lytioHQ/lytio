@@ -28,8 +28,13 @@ def test_core_events_are_explicitly_defined():
         "project_created",
         "workbook_uploaded",
         "analysis_started",
+        "analysis_failed",
         "analysis_result_viewed",
         "feedback_submitted",
+        "action_created",
+        "action_executed",
+        "verification_completed",
+        "product_returned",
     }
     assert required.issubset(ALLOWED_EVENT_NAMES)
     assert all(name == name.lower() for name in ALLOWED_EVENT_NAMES)

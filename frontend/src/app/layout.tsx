@@ -3,12 +3,12 @@ import { cookies } from "next/headers";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Lytio",
-  description: "Lytio — AI-assisted sales operations intelligence: code computes metrics, health scores, and verification; AI explains and recommends.",
+  title: "Lytio — Sales performance review from Excel",
+  description: "Lytio helps small sales teams turn Excel sales data into clear insights, follow-up actions, and next-period verification.",
   metadataBase: new URL("https://lytio.co"),
   openGraph: {
-    title: "Lytio",
-    description: "Lytio — AI-assisted sales operations intelligence: code computes metrics, health scores, and verification; AI explains and recommends.",
+    title: "Lytio — Sales performance review from Excel",
+    description: "Lytio helps small sales teams turn Excel sales data into clear insights, follow-up actions, and next-period verification.",
     url: "https://lytio.co",
     siteName: "Lytio",
     locale: "en_US",
@@ -16,8 +16,8 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Lytio",
-    description: "Lytio — AI-assisted sales operations intelligence: code computes metrics, health scores, and verification; AI explains and recommends.",
+    title: "Lytio — Sales performance review from Excel",
+    description: "Lytio helps small sales teams turn Excel sales data into clear insights, follow-up actions, and next-period verification.",
   },
 };
 

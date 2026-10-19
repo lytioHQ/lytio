@@ -7,6 +7,7 @@ import { apiFetch } from "@/lib/apiFetch";
 import { useAuth } from "@/lib/AuthContext";
 import { localeForLang, t, UILanguage } from "@/lib/i18n";
 import { useUiLang } from "@/lib/useUiLang";
+import { trackGrowthEvent } from "@/lib/growthTracking";
 import { Card } from "@/components/ui";
 import { formatCurrencyFull, formatNumberFull, formatPercent } from "@/lib/formatNumber";
 
@@ -132,6 +133,15 @@ export default function VerificationReportPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => { if (!authLoading && !user) router.push("/login"); }, [authLoading, user, router]);
+
+  useEffect(() => {
+    if (authLoading || !user) return;
+    trackGrowthEvent(
+      "verification_completed",
+      { verification_run_id: runId },
+      { projectId: Number(id), eventId: `verification-completed-${runId}` },
+    );
+  }, [authLoading, user, id, runId]);
 
   useEffect(() => {
     if (!runId) return;

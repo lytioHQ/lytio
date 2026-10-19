@@ -369,6 +369,7 @@ const zh: TranslationDict = {
   "security.policy.deletion": "删除项目将永久移除所有关联文件和分析数据。",
   "security.policy.privacy": "所有项目仅对所有者可见，不支持跨账户访问。",
   "security.policy.encryption": "文件安全存储，仅可通过认证 API 访问。",
+  "security.policy.productAnalytics": "产品使用事件、反馈和错误报告不会包含上传的销售明细、密码或登录令牌。",
 
   "nav.sales": "\u9500\u552e\u5206\u6790",
   "nav.finance": "\u8d22\u52a1\u5206\u6790",
@@ -1453,6 +1454,7 @@ const en: TranslationDict = {
   "security.policy.deletion": "Deleting a project removes all associated files and analysis data permanently.",
   "security.policy.privacy": "All projects are private to their owner. No cross-account access.",
   "security.policy.encryption": "Files are stored securely and accessed only through authenticated APIs.",
+  "security.policy.productAnalytics": "Product usage events, feedback, and error reports do not include uploaded sales details, passwords, or auth tokens.",
 
   "nav.sales": "Sales",
   "nav.finance": "Finance",
@@ -2537,6 +2539,7 @@ const ja: TranslationDict = {
   "security.policy.deletion": "プロジェクトを削除すると、関連するすべてのファイルと分析データが完全に削除されます。",
   "security.policy.privacy": "すべてのプロジェクトは所有者にのみプライベートです。アカウントを超えたアクセスはできません。",
   "security.policy.encryption": "ファイルは安全に保存され、認証されたAPIを介してのみアクセスされます。",
+  "security.policy.productAnalytics": "製品利用イベント、フィードバック、エラーレポートには、アップロードした売上明細、パスワード、認証トークンは含まれません。",
 
   "nav.sales": "\u58f2\u4e0a\u5206\u6790",
   "nav.finance": "\u8ca1\u52d9\u5206\u6790",
@@ -3621,6 +3624,7 @@ const de: TranslationDict = {
   "security.policy.deletion": "Das Löschen eines Projekts entfernt alle zugehörigen Dateien und Analysedaten dauerhaft.",
   "security.policy.privacy": "Alle Projekte sind nur für ihren Eigentümer privat. Kein Zugriff über Konten hinweg.",
   "security.policy.encryption": "Dateien werden sicher gespeichert und nur über authentifizierte APIs abgerufen.",
+  "security.policy.productAnalytics": "Produktnutzungsereignisse, Feedback und Fehlerberichte enthalten keine hochgeladenen Verkaufsdaten, Passwörter oder Auth-Tokens.",
 
   "nav.sales": "Vertrieb",
   "nav.finance": "Finanzen",

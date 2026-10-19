@@ -159,6 +159,7 @@ export function useAnalysisPipeline(options?: PipelineOptions) {
     setAnalyzing(true); setError(null); setFailed(false);
     setStage("thinking");
     try {
+      trackGrowthEvent("analysis_started", { direction: analysisDirection || "overview" }, { projectId });
       const r = await fetch(apiUrl + "/api/analysis/sales", {
         method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({
@@ -224,6 +225,7 @@ export function useAnalysisPipeline(options?: PipelineOptions) {
       trackGrowthEvent("analysis_result_viewed", { direction: analysisDirection || "overview" }, { projectId });
       setStage("done");
     } catch (e: unknown) {
+      trackGrowthEvent("analysis_failed", { direction: analysisDirection || "overview" }, { projectId });
       setError(e instanceof Error ? e.message : "Analysis not complete");
       setFailed(true);
     } finally { setAnalyzing(false); }

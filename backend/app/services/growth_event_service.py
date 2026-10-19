@@ -22,8 +22,13 @@ ALLOWED_EVENT_NAMES = {
     "project_created",
     "workbook_uploaded",
     "analysis_started",
+    "analysis_failed",
     "analysis_result_viewed",
     "feedback_submitted",
+    "action_created",
+    "action_executed",
+    "verification_completed",
+    "product_returned",
 }
 
 _CLIENT_EVENT_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{8,100}$")

@@ -11,8 +11,13 @@ export type GrowthEventName =
   | "project_created"
   | "workbook_uploaded"
   | "analysis_started"
+  | "analysis_failed"
   | "analysis_result_viewed"
-  | "feedback_submitted";
+  | "feedback_submitted"
+  | "action_created"
+  | "action_executed"
+  | "verification_completed"
+  | "product_returned";
 
 export interface GrowthAttribution {
   source: string | null;
@@ -95,7 +100,7 @@ function isTestEnvironment(): boolean {
 export function trackGrowthEvent(
   eventName: GrowthEventName,
   properties: Record<string, string | number | boolean | null> = {},
-  options: { projectId?: number | null } = {},
+  options: { projectId?: number | null; eventId?: string } = {},
 ): void {
   if (typeof window === "undefined") return;
   const attribution = readAttribution() || captureAttribution("");
@@ -115,7 +120,7 @@ export function trackGrowthEvent(
     try { sessionStorage.setItem("lytio.growth.session", nextSessionId); } catch { /* ignore */ }
   }
   const payload = {
-    client_event_id: clientId("evt"),
+    client_event_id: options.eventId || clientId("evt"),
     event_name: eventName,
     ...attributionPayload,
     session_id: nextSessionId,
