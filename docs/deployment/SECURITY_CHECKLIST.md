@@ -52,7 +52,7 @@
 | 4.1 | No secrets hardcoded in source code | ✅ | All from environment variables |
 | 4.2 | .env files in .gitignore | ✅ | docker/.env, backend/.env, frontend/.env.local |
 | 4.3 | .env.example provided with placeholders | ✅ | No real credentials in example |
-| 4.4 | JWT secret configurable | ✅ | `JWT_SECRET` env var |
+| 4.4 | JWT secret configurable and production fail-closed | ✅ | Empty/default/example `JWT_SECRET` blocks `APP_ENV=production` startup |
 | 4.5 | Database credentials configurable | ✅ | `DATABASE_URL` env var |
 | 4.6 | API keys never returned in responses | ✅ | Only metadata.model, not the key itself |
 

@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { TOKEN_KEY, apiFetch } from "@/lib/apiFetch";
+import { trackGrowthEvent } from "@/lib/growthTracking";
 
 interface User {
   id: number;
@@ -54,6 +55,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem(TOKEN_KEY, j.access_token);
     setToken(j.access_token);
     setUser(j.user);
+    trackGrowthEvent("login");
   }, []);
 
   const register = useCallback(async (name: string, email: string, password: string) => {
@@ -68,6 +70,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem(TOKEN_KEY, j.access_token);
     setToken(j.access_token);
     setUser(j.user);
+    trackGrowthEvent("register");
   }, []);
 
   const logout = useCallback(() => {

@@ -21,7 +21,7 @@ cp .env.example docker/.env
 
 | Variable | Development | Production |
 |----------|------------|------------|
-| `JWT_SECRET` | `dev-secret-...` | `openssl rand -hex 32` |
+| `JWT_SECRET` | development default | `openssl rand -hex 32` (startup fails if empty/default/example) |
 | `DEEPSEEK_API_KEY` | `sk-your-api-key` | Your actual API key |
 | `APP_ENV` | `development` | `production` |
 | `APP_DEBUG` | `true` | `false` |
@@ -115,7 +115,7 @@ If database is unavailable, the health endpoint returns `"status":"degraded"` wi
 | `DEEPSEEK_API_KEY` | Yes | — | DeepSeek API key |
 | `DEEPSEEK_BASE_URL` | No | `https://api.deepseek.com` | API base URL |
 | `DEEPSEEK_MODEL` | No | `deepseek-v4-pro` | Model name |
-| `JWT_SECRET` | Yes | `dev-secret-...` | JWT signing secret |
+| `JWT_SECRET` | Yes in production | development default | Strong random secret; production startup fails if empty/default/example |
 | `JWT_ALGORITHM` | No | `HS256` | JWT algorithm |
 | `JWT_EXPIRE_MINUTES` | No | `10080` (7 days) | Token expiration |
 | `CORS_ORIGINS` | No | `http://localhost:3000` | Comma-separated allowed origins |

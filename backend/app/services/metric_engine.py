@@ -13,11 +13,15 @@ Rules:
 
 from __future__ import annotations
 
+import math
 import re
 from collections import Counter
 from datetime import date, datetime
 from typing import Any
 from decimal import Decimal
+
+_TEXT_NUMBER_CLEAN_RE = re.compile(r"[,\s¥￥$€]|^约")
+_TEXT_DATE_PREFIX_RE = re.compile(r"^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}")
 
 
 def _json_safe(value: Any) -> Any:
@@ -72,17 +76,37 @@ def _col_index(headers: list[str], name: str | None) -> int | None:
         return None
 
 
+def _parse_number(value: Any) -> float | None:
+    """Parse text cells using the same Excel text-number rules as schema checks."""
+    if value is None or value == "" or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        parsed = float(value)
+        return parsed if math.isfinite(parsed) else None
+    if not isinstance(value, str):
+        return None
+    s = value.strip().lower()
+    if not s or _TEXT_DATE_PREFIX_RE.match(s):
+        return None
+    s = _TEXT_NUMBER_CLEAN_RE.sub("", s)
+    if s.endswith("%"):
+        s = s[:-1]
+    try:
+        parsed = float(s)
+    except ValueError:
+        return None
+    return parsed if math.isfinite(parsed) else None
+
+
 def _num_values(rows: list[list], idx: int | None) -> list[tuple[int, float]]:
     """Return [(row_index, float_value)] for numeric cells in one column."""
     out: list[tuple[int, float]] = []
     for i, row in enumerate(rows):
         if idx is None or idx >= len(row):
             continue
-        v = row[idx]
-        if isinstance(v, bool):
-            continue
-        if isinstance(v, (int, float)):
-            out.append((i, float(v)))
+        v = _parse_number(row[idx])
+        if v is not None:
+            out.append((i, v))
     return out
 
 
@@ -231,9 +255,9 @@ def compute_metrics(dataset: dict[str, Any], schema_mapping: dict | None = None)
             if date_idx >= len(row) or amount_idx >= len(row):
                 continue
             month = _parse_month(row[date_idx])
-            v = row[amount_idx]
-            if month and isinstance(v, (int, float)) and not isinstance(v, bool):
-                month_totals[month] += float(v)
+            v = _parse_number(row[amount_idx])
+            if month and v is not None:
+                month_totals[month] += v
     sorted_months = sorted(month_totals)
     if len(sorted_months) >= 2:
         last_month = sorted_months[-1]
@@ -358,9 +382,9 @@ def compute_metrics(dataset: dict[str, Any], schema_mapping: dict | None = None)
             if customer_idx >= len(row) or amount_idx >= len(row):
                 continue
             name = row[customer_idx]
-            v = row[amount_idx]
-            if name not in ("", None) and isinstance(v, (int, float)) and not isinstance(v, bool):
-                customer_totals[str(name)] += float(v)
+            v = _parse_number(row[amount_idx])
+            if name not in ("", None) and v is not None:
+                customer_totals[str(name)] += v
         total_all = sum(customer_totals.values())
         if total_all <= 0:
             metrics.append(_unavailable("customer_concentration", "Top1/Top5 customer sales / total_sales", ["customer_name", "sales_amount"], "no positive sales per customer"))
@@ -401,9 +425,9 @@ def compute_metrics(dataset: dict[str, Any], schema_mapping: dict | None = None)
             if product_idx >= len(row) or amount_idx >= len(row):
                 continue
             name = row[product_idx]
-            v = row[amount_idx]
-            if name not in ("", None) and isinstance(v, (int, float)) and not isinstance(v, bool):
-                product_totals[str(name)] += float(v)
+            v = _parse_number(row[amount_idx])
+            if name not in ("", None) and v is not None:
+                product_totals[str(name)] += v
         ranked_products = product_totals.most_common()
         total_all = sum(product_totals.values())
         if not ranked_products:

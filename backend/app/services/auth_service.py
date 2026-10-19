@@ -11,9 +11,26 @@ from app.schemas.auth import RegisterRequest
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
-JWT_SECRET = os.getenv("JWT_SECRET", "dev-secret-change-in-production")
+_DEVELOPMENT_JWT_SECRET = "dev-secret-change-in-production"
+_INSECURE_PRODUCTION_JWT_SECRETS = {
+    _DEVELOPMENT_JWT_SECRET,
+    "change-me-to-a-random-string",
+    "change-me",
+}
+JWT_SECRET = os.getenv("JWT_SECRET", _DEVELOPMENT_JWT_SECRET)
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "10080"))
+
+
+def validate_jwt_secret() -> None:
+    """Fail closed when production would use a missing or well-known secret."""
+    if os.getenv("APP_ENV", "development").strip().lower() != "production":
+        return
+    secret = os.getenv("JWT_SECRET")
+    if not secret or not secret.strip() or secret in _INSECURE_PRODUCTION_JWT_SECRETS:
+        raise RuntimeError(
+            "JWT_SECRET must be set to a strong non-default value in production."
+        )
 
 
 def hash_password(password: str) -> str:

@@ -2,6 +2,7 @@ from datetime import date, datetime
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Column,
     Date,
     DateTime,
@@ -37,17 +38,17 @@ class ActionItem(Base):
     project_id = Column(Integer, ForeignKey("projects.id"), nullable=False, index=True)
     source_run_id = Column(Integer, ForeignKey("analysis_runs.id"), nullable=False)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    recommendation_id = Column(String(120), nullable=True)
+    recommendation_id = Column(Text, nullable=True)
     description = Column(Text, nullable=False)
     detail = Column(Text, nullable=True)
-    priority_snapshot = Column(String(20), nullable=True)
-    action_type = Column(String(50), nullable=False, default="recommendation")
+    priority_snapshot = Column(Text, nullable=True)
+    action_type = Column(Text, nullable=False, default="recommendation", server_default="recommendation")
     evidence_snapshot = Column(Text, nullable=True)
     expected_impact = Column(Text, nullable=True)
     expected_result = Column(Text, nullable=True)
-    owner = Column(String(200), nullable=True)
+    owner = Column(Text, nullable=True)
     deadline = Column(Date, nullable=True)
-    status = Column(String(20), nullable=False, default="pending")
+    status = Column(String(20), nullable=False, default="pending", server_default="pending")
     completed_at = Column(DateTime(timezone=True), nullable=True)
     verification_run_id = Column(Integer, ForeignKey("analysis_runs.id"), nullable=True)
     verification_evidence = Column(Text, nullable=True)
@@ -55,11 +56,15 @@ class ActionItem(Base):
     # M2.14.0: optional target metric binding (user | code_keyword | none).
     target_metric_name = Column(String(80), nullable=True)
     target_direction = Column(String(20), nullable=True)  # up | down
-    target_metric_source = Column(String(20), nullable=True, default="none")
+    target_metric_source = Column(String(20), nullable=True, default="none", server_default="none")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'completed', 'cancelled')",
+            name="action_items_status_check",
+        ),
         Index("ix_action_items_project_status", "project_id", "status"),
         Index("ix_action_items_source_run", "source_run_id"),
         Index("ix_action_items_verification_run", "verification_run_id"),

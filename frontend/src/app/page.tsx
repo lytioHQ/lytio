@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { TOKEN_KEY, apiFetch } from "@/lib/apiFetch";
+import { trackGrowthEvent } from "@/lib/growthTracking";
 import { useAuth } from "@/lib/AuthContext";
 import SecurityNotice from "@/components/security/SecurityNotice";
 import LandingPage from "@/components/landing/LandingPage";
@@ -127,6 +128,9 @@ export default function WorkspacePage() {
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
         body: JSON.stringify({ original_filename: upload.original_filename, saved_filename: upload.saved_filename }),
       });
+
+      trackGrowthEvent("project_created", { industry: newIndustry, locale: newLang }, { projectId: project.id });
+      trackGrowthEvent("workbook_uploaded", { filename_size: newFile.size }, { projectId: project.id });
 
       setShowModal(false);
       router.push("/project/" + project.id);

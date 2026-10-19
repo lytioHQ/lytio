@@ -8,7 +8,9 @@ Covers:
 - schema understanding summary is emitted
 """
 import asyncio
+import os
 import sys
+from contextlib import contextmanager
 from types import SimpleNamespace
 from pathlib import Path
 
@@ -49,6 +51,17 @@ def _detect(headers, column_types, rows, industry_hint=None, source_file=None):
 
 def _by_key(detection):
     return {m.canonical_key: m for m in detection.mappings}
+
+
+@contextmanager
+def _backend_cwd():
+    """Match the service's CWD-based upload root for backend-owned fixtures."""
+    previous_cwd = Path.cwd()
+    os.chdir(Path(__file__).resolve().parent.parent)
+    try:
+        yield
+    finally:
+        os.chdir(previous_cwd)
 
 
 def test_obvious_customer_headers_are_auto_confirmed():
@@ -181,7 +194,8 @@ def test_real_customer_excel_pipeline():
         path = repo_root / "storage" / "uploads" / str(user_id) / filename
         if not path.exists():
             continue
-        dataset = extract_canonical_dataset(user_id, filename)
+        with _backend_cwd():
+            dataset = extract_canonical_dataset(user_id, filename)
         detection = _detect(
             dataset["headers"], dataset["column_types"], dataset["rows"],
             industry_hint="零售", source_file=filename,
@@ -200,7 +214,8 @@ def test_realworld_title_row_is_skipped():
     path = repo_root / "storage" / "uploads" / "9998" / "B_realworld_business.xlsx"
     if not path.exists():
         return
-    dataset = extract_canonical_dataset(9998, "B_realworld_business.xlsx")
+    with _backend_cwd():
+        dataset = extract_canonical_dataset(9998, "B_realworld_business.xlsx")
     assert dataset["headers"] == ["订单日期", "商品名称", "客户名称", "销售金额", "数量", "区域"]
     detection = _detect(
         dataset["headers"], dataset["column_types"], dataset["rows"],

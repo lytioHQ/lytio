@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import BusinessHealthCard from "@/components/business/BusinessHealthCard";
 import ExecutiveSummaryCard from "@/components/business/ExecutiveSummaryCard";
@@ -14,6 +14,7 @@ import BusinessMemoryCard from "@/components/business/BusinessMemoryCard";
 import { Card, MetricCard } from "@/components/ui";
 import { buttonBaseClasses, buttonVariantClasses } from "@/components/ui/Button";
 import { useUiLang } from "@/lib/useUiLang";
+import { trackGrowthEvent } from "@/lib/growthTracking";
 import { localeForLang, t, UILanguage } from "@/lib/i18n";
 import { formatCurrencyFull, formatNumber, formatPercent } from "@/lib/formatNumber";
 import { schemaFieldMeta } from "@/lib/schemaMapping";
@@ -191,6 +192,7 @@ function VerificationSection({
 export default function DemoPage() {
   const { uiLang } = useUiLang();
   const T = (key: string, params?: Record<string, string | number>) => t(uiLang, key, params);
+  useEffect(() => { trackGrowthEvent("demo_open", { locale: uiLang }); }, [uiLang]);
   const demoCurrency = demoCurrencyForLang(uiLang);
   const [periodIndex, setPeriodIndex] = useState(DEMO_PERIOD_COUNT - 1);
   const period = demoPeriodAt(periodIndex);

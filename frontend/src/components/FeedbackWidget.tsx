@@ -4,59 +4,31 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { isUILanguage, resolveInitialUiLang, t, UILanguage } from "@/lib/i18n";
 import { useAuth } from "@/lib/AuthContext";
+import { apiFetch } from "@/lib/apiFetch";
+import { trackGrowthEvent } from "@/lib/growthTracking";
 import { Button } from "@/components/ui";
 
 type FeedbackType = "page" | "data" | "feature" | "other";
 
 const FEEDBACK_TYPES: FeedbackType[] = ["page", "data", "feature", "other"];
 
-const STORAGE_KEY = "lytio.feedback.v1";
-
-interface FeedbackRecord {
-  id: string;
-  type: FeedbackType;
-  desc: string;
-  created_at: string;
-  page: string;
-  project: string | null;
-  user: string | null;
-  status: "pending" | "processing" | "done";
-}
+const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 
 const inputClasses =
   "w-full rounded-control border border-border bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-secondary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/40";
-
-function readRecords(): FeedbackRecord[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeRecords(records: FeedbackRecord[]) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
-  } catch {
-    // Storage may be unavailable (private mode); fail silently.
-  }
-}
 
 export default function FeedbackWidget() {
   const [lang, setLang] = useState<UILanguage>(() => resolveInitialUiLang());
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<FeedbackType | null>(null);
   const [desc, setDesc] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const pathname = usePathname();
   const { user } = useAuth();
 
   useEffect(() => {
-    // Keep the widget language in sync with <html lang>, which persistUiLang
-    // updates on every language switch (homepage/workspace/settings selectors).
     const el = document.documentElement;
     const sync = () => {
       setLang((prev) => {
@@ -66,7 +38,7 @@ export default function FeedbackWidget() {
     };
     sync();
     const observer = new MutationObserver(sync);
-    observer.observe(el, { attributes: true, attributeFilter: ["lang"] });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
     return () => observer.disconnect();
   }, []);
 
@@ -76,6 +48,7 @@ export default function FeedbackWidget() {
     setType(fb);
     setDesc("");
     setSubmitted(false);
+    setError(null);
   }
 
   function reset() {
@@ -83,27 +56,36 @@ export default function FeedbackWidget() {
     setType(null);
     setDesc("");
     setSubmitted(false);
+    setError(null);
   }
 
-  function submit() {
-    if (!type || !desc.trim()) return;
-    const now = new Date();
-    const record: FeedbackRecord = {
-      id: `fb_${now.getTime()}_${Math.random().toString(36).slice(2, 8)}`,
-      type,
-      desc: desc.trim(),
-      created_at: now.toISOString(),
-      page: window.location.href,
-      project: null,
-      user: user ? user.email || user.name : null,
-      status: "pending",
-    };
-    const m = pathname?.match(/^\/project\/([^/]+)/);
-    if (m) record.project = m[1];
-    const records = readRecords();
-    records.unshift(record);
-    writeRecords(records);
-    setSubmitted(true);
+  async function submit() {
+    if (!type || !desc.trim() || submitting) return;
+    setSubmitting(true);
+    setError(null);
+    const projectId = pathname?.match(/^\/project\/([^/]+)/)?.[1];
+    try {
+      const response = await apiFetch(`${API}/api/feedback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type,
+          desc: desc.trim(),
+          page: window.location.href,
+          project_id: projectId ? Number(projectId) : null,
+        }),
+      });
+      if (!response.ok) {
+        const detail = await response.json().catch(() => null);
+        throw new Error(typeof detail?.detail === "string" ? detail.detail : "Request failed");
+      }
+      trackGrowthEvent("feedback_submitted", { type }, { projectId: projectId ? Number(projectId) : null });
+      setSubmitted(true);
+    } catch {
+      setError(T("feedback.error"));
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -176,11 +158,14 @@ export default function FeedbackWidget() {
                   />
                 </div>
 
+                {error ? <p className="text-sm font-medium text-danger">{error}</p> : null}
                 <p className="text-caption text-secondary">{T("feedback.hint")}</p>
 
                 <div className="flex justify-end gap-3">
                   <Button variant="secondary" onClick={reset}>{T("feedback.cancel")}</Button>
-                  <Button onClick={submit} disabled={!desc.trim()}>{T("feedback.submit")}</Button>
+                  <Button onClick={submit} disabled={!desc.trim() || submitting}>
+                    {submitting ? T("feedback.submitting") : T("feedback.submit")}
+                  </Button>
                 </div>
               </div>
             )}
