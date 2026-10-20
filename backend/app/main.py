@@ -37,6 +37,7 @@ from app.api.error_reports import router as error_reports_router
 from app.api.config import router as config_router
 from app.api.releases import admin_router as releases_admin_router
 from app.services.auth_service import validate_jwt_secret
+from app.core.rate_limit import RateLimitMiddleware, RateLimiter
 
 
 # Validate after dotenv loading and before the application can accept traffic.
@@ -61,6 +62,12 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+
+# Beta-only process-local limiter. Production must either run a single API
+# process or configure a verified shared/edge limiter; see PRODUCTION_SETUP.md.
+rate_limiter = RateLimiter()
+app.state.rate_limiter = rate_limiter
+app.add_middleware(RateLimitMiddleware, limiter=rate_limiter)
 
 # CORS: always allow production frontends and local dev, even when
 # CORS_ORIGINS is partially set in the environment (e.g. on Railway).

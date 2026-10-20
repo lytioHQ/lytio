@@ -78,7 +78,7 @@
 | 6.1 | CORS configured from environment | ✅ | `CORS_ORIGINS` env var |
 | 6.2 | File upload size limit | ✅ | 20 MB max |
 | 6.3 | File extension whitelist | ✅ | Only .xlsx, .xls |
-| 6.4 | Rate limiting | ❌ | Not implemented — recommended for production |
+| 6.4 | Rate limiting | ⚠️ | Process-local Beta middleware implemented; single-process deployment or verified edge/shared limiter required |
 | 6.5 | Request ID / tracing | ❌ | Not implemented — recommended for production |
 
 ---

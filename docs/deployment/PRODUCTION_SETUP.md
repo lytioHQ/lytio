@@ -70,6 +70,12 @@ uv run uvicorn app.main:app \    # Start server
 - Use `--workers 4` for concurrency
 - Consider `gunicorn` + `uvicorn` workers for process management
 
+**Beta rate limiting:** the built-in limiter uses process-local counters. It is
+not a distributed limiter and does not share counts across workers or replicas.
+For public Beta, run one API process or configure and verify an edge/shared
+limiter. Set `RATE_LIMIT_TRUST_PROXY_HEADERS=true` only when the deployment is
+behind a trusted proxy that overwrites `X-Forwarded-For`.
+
 ---
 
 ## 4. Frontend
