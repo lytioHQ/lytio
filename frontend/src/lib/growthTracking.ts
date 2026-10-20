@@ -1,6 +1,7 @@
 "use client";
 
 const ATTRIBUTION_KEY = "lytio.growth.attribution.v1";
+const GROWTH_SESSION_KEY = "lytio.growth.session";
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 
 export type GrowthEventName =
@@ -8,6 +9,7 @@ export type GrowthEventName =
   | "register"
   | "login"
   | "demo_open"
+  | "demo_completed"
   | "project_created"
   | "workbook_uploaded"
   | "analysis_started"
@@ -87,6 +89,19 @@ function clientId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${random}`.slice(0, 100);
 }
 
+export function getGrowthSessionId(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const existing = window.sessionStorage.getItem(GROWTH_SESSION_KEY);
+    if (existing) return existing;
+    const next = clientId("session");
+    window.sessionStorage.setItem(GROWTH_SESSION_KEY, next);
+    return next;
+  } catch {
+    return clientId("session");
+  }
+}
+
 function isTestEnvironment(): boolean {
   if (typeof window === "undefined") return false;
   if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") return true;
@@ -114,11 +129,7 @@ export function trackGrowthEvent(
         landing_page: attribution.landing_page,
       }
     : {};
-  const sessionId = sessionStorage.getItem("lytio.growth.session");
-  const nextSessionId = sessionId || clientId("session");
-  if (!sessionId) {
-    try { sessionStorage.setItem("lytio.growth.session", nextSessionId); } catch { /* ignore */ }
-  }
+  const nextSessionId = getGrowthSessionId();
   const payload = {
     client_event_id: options.eventId || clientId("evt"),
     event_name: eventName,

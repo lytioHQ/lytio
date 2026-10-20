@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import BusinessHealthCard from "@/components/business/BusinessHealthCard";
 import ExecutiveSummaryCard from "@/components/business/ExecutiveSummaryCard";
@@ -14,7 +14,7 @@ import BusinessMemoryCard from "@/components/business/BusinessMemoryCard";
 import { Card, MetricCard } from "@/components/ui";
 import { buttonBaseClasses, buttonVariantClasses } from "@/components/ui/Button";
 import { useUiLang } from "@/lib/useUiLang";
-import { trackGrowthEvent } from "@/lib/growthTracking";
+import { getGrowthSessionId, trackGrowthEvent } from "@/lib/growthTracking";
 import { localeForLang, t, UILanguage } from "@/lib/i18n";
 import { formatCurrencyFull, formatNumber, formatPercent } from "@/lib/formatNumber";
 import { schemaFieldMeta } from "@/lib/schemaMapping";
@@ -99,6 +99,10 @@ function demoSchemaColumn(
   const key = `schema.field.${m.canonical_key}`;
   const label = T(key);
   return label === key ? T("schema.field.unknown") : label;
+}
+
+function demoEventId(kind: "open" | "completed", sessionId: string): string {
+  return `demo-${kind}-${sessionId}`;
 }
 
 function schemaTier(m: { confidence_tier?: "high" | "medium" | "low"; confidence?: number }): "high" | "medium" | "low" {
@@ -192,7 +196,38 @@ function VerificationSection({
 export default function DemoPage() {
   const { uiLang } = useUiLang();
   const T = (key: string, params?: Record<string, string | number>) => t(uiLang, key, params);
-  useEffect(() => { trackGrowthEvent("demo_open", { locale: uiLang }); }, [uiLang]);
+  const [demoSessionId, setDemoSessionId] = useState("");
+  const finalSectionRef = useRef<HTMLElement | null>(null);
+  const demoCompletedRef = useRef(false);
+
+  useEffect(() => { setDemoSessionId(getGrowthSessionId()); }, []);
+  useEffect(() => {
+    if (!demoSessionId) return;
+    trackGrowthEvent(
+      "demo_open",
+      { locale: uiLang, sample_data: true },
+      { eventId: demoEventId("open", demoSessionId) },
+    );
+  }, [demoSessionId, uiLang]);
+
+  useEffect(() => {
+    if (!demoSessionId || !finalSectionRef.current) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting) || demoCompletedRef.current) return;
+        demoCompletedRef.current = true;
+        observer.disconnect();
+        trackGrowthEvent(
+          "demo_completed",
+          { locale: uiLang, sample_data: true },
+          { eventId: demoEventId("completed", demoSessionId) },
+        );
+      },
+      { threshold: 0.25 },
+    );
+    observer.observe(finalSectionRef.current);
+    return () => observer.disconnect();
+  }, [demoSessionId, uiLang]);
   const demoCurrency = demoCurrencyForLang(uiLang);
   const [periodIndex, setPeriodIndex] = useState(DEMO_PERIOD_COUNT - 1);
   const period = demoPeriodAt(periodIndex);
@@ -335,7 +370,7 @@ export default function DemoPage() {
         </section>
 
         {/* ===== Screen 5 · Long-term improvement ===== */}
-        <section aria-label={T("demo.screen5")}>
+        <section ref={finalSectionRef} aria-label={T("demo.screen5")} data-demo-final-screen>
           <ScreenHeading index="5" title={T("demo.screen5")} />
           <div className="mt-6 space-y-6">
             <BusinessMemoryCard projectId="demo" lang={uiLang} demoData={{ data: buildDemoMemory() }} currency={demoCurrency} />

@@ -25,6 +25,7 @@ def test_core_events_are_explicitly_defined():
         "register",
         "login",
         "demo_open",
+        "demo_completed",
         "project_created",
         "workbook_uploaded",
         "analysis_started",
@@ -51,6 +52,20 @@ def test_attribution_accepts_documented_dimensions_and_strips_url_content():
     assert attribution["landing_page"] == "/"
     assert attribution["referrer"] == "https://example.com/page"
     assert "secret" not in json.dumps(attribution)
+
+
+def test_demo_completion_uses_sample_data_marker_and_stable_dedup_id():
+    payload = sanitize_event_payload(
+        {
+            "client_event_id": "demo-completed-session-1",
+            "event_name": "demo_completed",
+            "session_id": "demo-session-1",
+            "properties": {"locale": "zh", "sample_data": True},
+        }
+    )
+    assert payload["event_name"] == "demo_completed"
+    assert payload["session_id"] == "demo-session-1"
+    assert payload["properties"] == {"locale": "zh", "sample_data": True}
 
 
 def test_attribution_rejects_oversized_and_non_http_values():

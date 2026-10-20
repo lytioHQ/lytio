@@ -13,7 +13,23 @@ interface Summary {
     availability: string; reason?: string;
     total_events?: number; real_events?: number; test_events?: number;
     sources?: Array<{ source: string; landing_views: number; registers: number; conversion_rate: number | null }>;
-    funnel?: { availability?: string; reason?: string; stages?: Array<{ stage: string; count: number }>; conversion_to_result?: number | null };
+    funnel?: {
+      availability?: string;
+      reason?: string;
+      identity_type?: string;
+      window_days?: number;
+      stages?: Array<{ stage: string; count: number }>;
+      conversion_rates?: Array<{ from: string; to: string; rate: number | null }>;
+      conversion_to_result?: number | null;
+    };
+    registered_return?: {
+      availability?: string;
+      reason?: string | null;
+      registered_users?: number;
+      returning_users?: number;
+      conversion_rate?: number | null;
+      events_without_user_id?: number;
+    };
   };
   feedback: {
     availability: string; reason?: string;
@@ -110,6 +126,27 @@ export default function AdminAnalyticsPage() {
                     </div>
                   ))}
                   <p className="text-caption text-secondary">{T("growth.admin.funnelConversion", { rate: summary.growth.funnel?.conversion_to_result ?? "—" })}</p>
+                  {summary.growth.funnel?.conversion_rates?.map((row) => (
+                    <p key={`${row.from}->${row.to}`} className="text-caption text-secondary">
+                      {row.from} → {row.to}: {row.rate == null ? "—" : `${Math.round(row.rate * 100)}%`}
+                    </p>
+                  ))}
+                  <p className="text-caption text-secondary/70">
+                    {summary.growth.funnel?.identity_type} · {summary.growth.funnel?.window_days}d
+                  </p>
+                </div>
+              )}
+            </Card>
+
+            <Card>
+              <div className="border-b border-border px-5 py-4"><p className="text-base font-semibold text-ink">Registered return</p></div>
+              {summary.growth.registered_return?.availability === "unavailable" ? (
+                <p className="px-5 py-8 text-sm text-secondary">{T("growth.admin.unavailable", { reason: summary.growth.registered_return.reason || "unknown" })}</p>
+              ) : (
+                <div className="grid gap-4 px-5 py-5 sm:grid-cols-3">
+                  <div><p className="text-caption text-secondary">Registered users</p><p className="text-h3 text-ink">{summary.growth.registered_return?.registered_users ?? "—"}</p></div>
+                  <div><p className="text-caption text-secondary">Returning users</p><p className="text-h3 text-ink">{summary.growth.registered_return?.returning_users ?? "—"}</p></div>
+                  <div><p className="text-caption text-secondary">Return rate</p><p className="text-h3 text-ink">{summary.growth.registered_return?.conversion_rate == null ? "—" : `${Math.round((summary.growth.registered_return.conversion_rate || 0) * 100)}%`}</p></div>
                 </div>
               )}
             </Card>

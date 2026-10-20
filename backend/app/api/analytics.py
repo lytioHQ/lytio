@@ -17,6 +17,7 @@ def _event_row(event: GrowthEvent) -> dict:
         "source": event.source,
         "session_id": event.session_id,
         "anonymous_id": event.anonymous_id,
+        "user_id": event.user_id,
         "occurred_at": event.occurred_at,
         "is_test": event.is_test,
         "project_id": event.project_id,

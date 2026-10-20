@@ -19,6 +19,7 @@ ALLOWED_EVENT_NAMES = {
     "register",
     "login",
     "demo_open",
+    "demo_completed",
     "project_created",
     "workbook_uploaded",
     "analysis_started",
