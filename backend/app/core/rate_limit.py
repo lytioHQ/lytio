@@ -69,6 +69,7 @@ def default_rules() -> tuple[RateLimitRule, ...]:
             _env_int("RATE_LIMIT_AI_ANALYSIS_WINDOW_SECONDS", 3600),
             re.compile(
                 r"^/api/analysis/sales$|"
+                r"^/api/analysis/chat$|"
                 r"^/api/projects/[^/]+/(analysis|focused-insight|verification)$"
             ),
         ),
