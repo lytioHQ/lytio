@@ -12,6 +12,7 @@ from app.services.retention_cleanup import (
     cutoff_for_days,
     execute_cleanup,
     plan_cleanup,
+    normalize_database_url,
 )
 
 
@@ -53,6 +54,25 @@ def test_cutoff_uses_utc_and_rejects_negative_days():
         pass
     else:
         raise AssertionError("negative retention days must fail")
+
+
+def test_normalize_database_url_converts_standard_postgres_urls_for_asyncpg():
+    assert normalize_database_url("postgresql://user:pass@localhost:5432/db") == "postgresql+asyncpg://user:pass@localhost:5432/db"
+    assert normalize_database_url("postgres://user:pass@localhost:5432/db") == "postgresql+asyncpg://user:pass@localhost:5432/db"
+
+
+def test_normalize_database_url_preserves_explicit_asyncpg_url():
+    url = "postgresql+asyncpg://user:pass@localhost:5432/db"
+    assert normalize_database_url(url) == url
+
+
+def test_normalize_database_url_rejects_unsupported_database_url():
+    try:
+        normalize_database_url("mysql://user:pass@localhost:3306/db")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unsupported database URL must fail")
 
 
 def test_dry_run_plans_counts_without_delete():

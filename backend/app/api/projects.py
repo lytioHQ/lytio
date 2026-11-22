@@ -249,6 +249,7 @@ async def get_project_schema_mapping(
             mapping = (await detect_schema_intelligent(
                 dataset["headers"], dataset["column_types"], rows_sample=dataset["rows"][:200],
                 industry_hint=project.industry, source_file=project.saved_filename,
+                user_id=user.id, db=db,
             )).to_dict()
             persisted = False
         except Exception:
@@ -294,6 +295,7 @@ async def save_project_schema_mapping(
             base = project.schema_mapping or (await detect_schema_intelligent(
                 headers, dataset["column_types"], rows_sample=dataset["rows"][:200],
                 industry_hint=project.industry, source_file=project.saved_filename,
+                user_id=user.id, db=db,
             )).to_dict()
             actions = [a.model_dump() for a in payload.actions]
             mapping = apply_confirmation_actions(base, actions, headers, user_id=user.id)
@@ -332,6 +334,7 @@ async def get_project_metrics(
         mapping = project.schema_mapping or (await detect_schema_intelligent(
             dataset["headers"], dataset["column_types"], rows_sample=dataset["rows"][:200],
             industry_hint=project.industry, source_file=project.saved_filename,
+            user_id=user.id, db=db,
         )).to_dict()
         computed = compute_metrics(dataset, mapping)
     except Exception:

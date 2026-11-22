@@ -3,9 +3,11 @@
 import os
 import sys
 import types
+import ipaddress
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from fastapi import Request
 
 os.environ["APP_ENV"] = "development"
 os.environ["JWT_SECRET"] = "rate-limit-local-test-secret"
@@ -14,7 +16,7 @@ os.environ.setdefault("DEEPSEEK_API_KEY", "test-only-import")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.main import app
-from app.core.rate_limit import default_rules
+from app.core.rate_limit import default_rules, RateLimiter
 from app.services import growth_event_service
 
 
@@ -52,12 +54,70 @@ def _client():
     return TestClient(app)
 
 
+def _trusted_proxy_client():
+    return TestClient(app, client=("127.0.0.1", 50000))
+
+
 def _event_payload(client_event_id: str = "rate-limit-event-01"):
     return {
         "client_event_id": client_event_id,
         "event_name": "landing_view",
         "source": "rate_limit_test",
     }
+
+
+def _request(method: str, path: str) -> Request:
+    scope = {
+        "type": "http",
+        "method": method,
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "headers": [],
+        "client": ("198.51.100.10", 12345),
+        "server": ("testserver", 80),
+        "state": {
+            "edge_origin_authenticated": True,
+            "edge_authenticated_client_ip": "198.51.100.10",
+        },
+    }
+    return Request(scope)
+
+
+def test_workbook_processing_routes_have_method_specific_limits():
+    limiter = RateLimiter(rules=default_rules(), enabled=True)
+    limiter.set_rule_limit("workbook", 1)
+    assert limiter.check(_request("POST", "/api/workbook/inspect")) is None
+    assert limiter.check(_request("POST", "/api/workbook/inspect")) is not None
+    assert limiter.check(_request("GET", "/api/workbook/inspect")) is None
+
+
+def test_project_write_routes_have_method_specific_limits():
+    limiter = RateLimiter(rules=default_rules(), enabled=True)
+    limiter.set_rule_limit("project_write", 1)
+    assert limiter.check(_request("POST", "/api/projects")) is None
+    assert limiter.check(_request("PATCH", "/api/projects/1/file")) is not None
+    assert limiter.check(_request("DELETE", "/api/projects/1")) is not None
+    assert limiter.check(_request("GET", "/api/projects")) is None
+
+
+def test_action_write_routes_have_method_specific_limits():
+    limiter = RateLimiter(rules=default_rules(), enabled=True)
+    limiter.set_rule_limit("action_write", 1)
+    assert limiter.check(_request("POST", "/api/projects/1/actions/from-run/2")) is None
+    assert limiter.check(_request("PATCH", "/api/projects/1/actions/3")) is not None
+    assert limiter.check(_request("POST", "/api/projects/1/actions/3/executions")) is not None
+    assert limiter.check(_request("GET", "/api/projects/1/actions")) is None
+
+
+def test_admin_write_routes_have_method_specific_limits():
+    limiter = RateLimiter(rules=default_rules(), enabled=True)
+    limiter.set_rule_limit("admin_write", 1)
+    assert limiter.check(_request("POST", "/api/admin/releases")) is None
+    assert limiter.check(_request("PATCH", "/api/admin/releases/1")) is not None
+    assert limiter.check(_request("PATCH", "/api/admin/feedback/1")) is not None
+    assert limiter.check(_request("GET", "/api/admin/releases")) is None
 
 
 def test_growth_event_success_below_limit_then_429_with_retry_after():
@@ -105,28 +165,29 @@ def test_limit_resets_after_window():
         _restore_growth_stub(original_record)
 
 
-def test_different_proxy_sources_are_isolated_when_trusted():
+def test_different_authenticated_client_ips_are_isolated():
     limiter, original_rules, original_now = _use_growth_limit(1)
     original_record = _install_growth_stub()
-    original_trust = limiter.trust_proxy_headers
-    limiter.trust_proxy_headers = True
     limiter.clear()
-    client = _client()
+    client = _trusted_proxy_client()
+    original_identity = limiter._identity
+    identities = iter(["203.0.113.10", "203.0.113.11", "203.0.113.10"])
+    limiter._identity = lambda request: next(identities)
     try:
         first = client.post(
             "/api/growth/events",
             json=_event_payload("rate-limit-proxy-01"),
-            headers={"X-Forwarded-For": "203.0.113.10"},
+        headers={"CF-Connecting-IP": "203.0.113.10"},
         )
         second = client.post(
             "/api/growth/events",
             json=_event_payload("rate-limit-proxy-02"),
-            headers={"X-Forwarded-For": "203.0.113.11"},
+        headers={"CF-Connecting-IP": "203.0.113.11"},
         )
         same_source = client.post(
             "/api/growth/events",
             json=_event_payload("rate-limit-proxy-03"),
-            headers={"X-Forwarded-For": "203.0.113.10"},
+        headers={"CF-Connecting-IP": "203.0.113.10"},
         )
 
         assert first.status_code == 202
@@ -135,28 +196,28 @@ def test_different_proxy_sources_are_isolated_when_trusted():
     finally:
         limiter.rules = original_rules
         limiter._now_func = original_now
-        limiter.trust_proxy_headers = original_trust
+        limiter._identity = original_identity
         limiter.clear()
         _restore_growth_stub(original_record)
 
 
-def test_proxy_header_is_not_trusted_by_default():
+def test_forwarded_headers_cannot_change_authenticated_identity():
     limiter, original_rules, original_now = _use_growth_limit(1)
     original_record = _install_growth_stub()
-    original_trust = limiter.trust_proxy_headers
-    limiter.trust_proxy_headers = False
     limiter.clear()
     client = _client()
+    original_identity = limiter._identity
+    limiter._identity = lambda request: "198.51.100.10"
     try:
         first = client.post(
             "/api/growth/events",
             json=_event_payload("rate-limit-untrust-01"),
-            headers={"X-Forwarded-For": "203.0.113.20"},
+        headers={"X-Forwarded-For": "203.0.113.20", "X-Real-IP": "203.0.113.20", "CF-Connecting-IP": "203.0.113.20"},
         )
         second = client.post(
             "/api/growth/events",
             json=_event_payload("rate-limit-untrust-02"),
-            headers={"X-Forwarded-For": "203.0.113.21"},
+        headers={"X-Forwarded-For": "203.0.113.21", "X-Real-IP": "203.0.113.21", "CF-Connecting-IP": "203.0.113.21"},
         )
 
         assert first.status_code == 202
@@ -164,7 +225,7 @@ def test_proxy_header_is_not_trusted_by_default():
     finally:
         limiter.rules = original_rules
         limiter._now_func = original_now
-        limiter.trust_proxy_headers = original_trust
+        limiter._identity = original_identity
         limiter.clear()
         _restore_growth_stub(original_record)
 

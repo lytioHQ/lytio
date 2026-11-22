@@ -20,6 +20,8 @@ import os
 import re
 from typing import Any
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.services.canonical_schema import CANONICAL_BY_KEY, CANONICAL_FIELDS, UNIT_SCALES, normalize_header
 from app.services.schema_mapper import (
     AVAILABLE,
@@ -509,10 +511,14 @@ class SchemaUnderstandingAgent:
         profile: dict[str, dict[str, Any]],
         detection: SchemaDetection,
         language: str = "zh",
+        *,
+        user_id: int | None = None,
+        db: AsyncSession | None = None,
     ) -> list[dict[str, Any]]:
         """Run the agent for one compact context; returns normalized decisions."""
         from app.providers.deepseek import DeepSeekProvider
         from app.services.analysis_engine import AnalysisEngine
+        from app.services.ai_spend import AiSpendGuard
 
         prompt = self.build_prompt(profile, detection, language)
         provider = self._provider or DeepSeekProvider(
@@ -529,7 +535,21 @@ class SchemaUnderstandingAgent:
             language=language,
             parameters={"system_prompt": prompt, "max_tokens": AGENT_MAX_TOKENS},
         )
-        response = await provider.analyze(request)
+        if user_id is None or db is None:
+            raise ValueError("AI spend context required")
+        guard = AiSpendGuard(db)
+        reservation = await guard.authorize(
+            user_id=user_id,
+            model=provider._model,
+            request_kind="schema_understanding",
+            reserved_tokens=AGENT_MAX_TOKENS,
+        )
+        try:
+            response = await provider.analyze(request)
+        except Exception:
+            await guard.fail(reservation)
+            raise
+        await guard.complete(reservation, metadata=response.metadata)
         return self.parse_output(response.summary)
 
     @staticmethod
@@ -613,6 +633,8 @@ async def detect_schema_intelligent(
     industry_hint: str | None = None,
     source_file: str | None = None,
     use_agent: bool = True,
+    user_id: int | None = None,
+    db: AsyncSession | None = None,
 ) -> SchemaDetection:
     """Run the full M2.14.5 Schema Intelligence Pipeline."""
     detection = detect_schema(headers, column_types, rows_sample=rows_sample, industry_hint=industry_hint)
@@ -626,7 +648,9 @@ async def detect_schema_intelligent(
         agent = SchemaUnderstandingAgent()
         if agent.available:
             try:
-                decisions = await agent.understand(profile, detection)
+                decisions = await agent.understand(
+                    profile, detection, user_id=user_id, db=db
+                )
                 if decisions:
                     apply_agent_results(detection, decisions)
                     agent_reviewed = True

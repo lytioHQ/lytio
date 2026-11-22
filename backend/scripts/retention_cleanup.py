@@ -30,6 +30,7 @@ from app.services.retention_cleanup import (
     CATEGORIES,
     cutoff_for_days,
     execute_cleanup,
+    normalize_database_url,
     parse_utc_datetime,
     plan_cleanup,
 )
@@ -64,8 +65,11 @@ async def run(args: argparse.Namespace) -> int:
     if not database_url:
         print("DATABASE_URL is not set.")
         return 2
-    if database_url.startswith("postgres://"):
-        database_url = database_url.replace("postgres://", "postgresql://", 1)
+    try:
+        database_url = normalize_database_url(database_url)
+    except ValueError:
+        print("DATABASE_URL must use postgresql:// or postgresql+asyncpg://")
+        return 2
 
     engine = create_async_engine(database_url, echo=False)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)

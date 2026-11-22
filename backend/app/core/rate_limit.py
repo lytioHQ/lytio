@@ -20,6 +20,8 @@ from typing import Callable
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
+from app.core.client_ip import get_edge_authenticated_client_ip
+
 
 @dataclass(frozen=True)
 class RateLimitRule:
@@ -29,6 +31,7 @@ class RateLimitRule:
     limit: int
     window_seconds: int
     pattern: re.Pattern[str]
+    methods: frozenset[str] = frozenset({"POST"})
 
 
 @dataclass(frozen=True)
@@ -62,6 +65,14 @@ def default_rules() -> tuple[RateLimitRule, ...]:
             _env_int("RATE_LIMIT_UPLOAD_WINDOW_SECONDS", 900),
             re.compile(r"^/api/upload$"),
         ),
+        # Workbook parsing can read uploads and run schema inference; bound
+        # all processing variants while leaving cheap read-only GETs alone.
+        RateLimitRule(
+            "workbook",
+            _env_int("RATE_LIMIT_WORKBOOK_LIMIT", 30),
+            _env_int("RATE_LIMIT_WORKBOOK_WINDOW_SECONDS", 900),
+            re.compile(r"^/api/workbook/(inspect|extract|semantic|detect-fields)$"),
+        ),
         # AI and verification jobs trigger provider calls or longer backend work.
         RateLimitRule(
             "ai_analysis",
@@ -92,6 +103,39 @@ def default_rules() -> tuple[RateLimitRule, ...]:
             _env_int("RATE_LIMIT_ERROR_REPORTS_WINDOW_SECONDS", 3600),
             re.compile(r"^/api/error-reports$"),
         ),
+        # Authenticated project mutations include destructive deletes and file
+        # replacements; keep them bounded without limiting dashboard reads.
+        RateLimitRule(
+            "project_write",
+            _env_int("RATE_LIMIT_PROJECT_WRITE_LIMIT", 60),
+            _env_int("RATE_LIMIT_PROJECT_WRITE_WINDOW_SECONDS", 900),
+            re.compile(
+                r"^/api/projects$|"
+                r"^/api/projects/[^/]+$|"
+                r"^/api/projects/[^/]+/(file|status|result|schema-mapping)$"
+            ),
+            methods=frozenset({"POST", "PATCH", "DELETE"}),
+        ),
+        RateLimitRule(
+            "action_write",
+            _env_int("RATE_LIMIT_ACTION_WRITE_LIMIT", 60),
+            _env_int("RATE_LIMIT_ACTION_WRITE_WINDOW_SECONDS", 3600),
+            re.compile(
+                r"^/api/projects/[^/]+/actions/from-run/[^/]+$|"
+                r"^/api/projects/[^/]+/actions/[^/]+$|"
+                r"^/api/projects/[^/]+/actions/[^/]+/executions$"
+            ),
+            methods=frozenset({"POST", "PATCH"}),
+        ),
+        # Admin writes already require server-side admin auth; add a guard
+        # against repeated authorization-safe administrative mutations.
+        RateLimitRule(
+            "admin_write",
+            _env_int("RATE_LIMIT_ADMIN_WRITE_LIMIT", 30),
+            _env_int("RATE_LIMIT_ADMIN_WRITE_WINDOW_SECONDS", 3600),
+            re.compile(r"^/api/admin/(feedback|releases)(/[^/]+)?$"),
+            methods=frozenset({"POST", "PATCH"}),
+        ),
     )
 
 
@@ -103,41 +147,29 @@ class RateLimiter:
         rules: tuple[RateLimitRule, ...] | None = None,
         *,
         enabled: bool | None = None,
-        trust_proxy_headers: bool | None = None,
         now_func: Callable[[], float] = time.time,
     ) -> None:
         self.rules = rules or default_rules()
         self.enabled = os.getenv("RATE_LIMIT_ENABLED", "true").lower() in {"1", "true", "yes", "on"} if enabled is None else enabled
-        self.trust_proxy_headers = (
-            os.getenv("RATE_LIMIT_TRUST_PROXY_HEADERS", "false").lower() in {"1", "true", "yes", "on"}
-            if trust_proxy_headers is None
-            else trust_proxy_headers
-        )
         self._now_func = now_func
         self._lock = threading.Lock()
         self._hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
 
     def _identity(self, request: Request) -> str:
-        # X-Forwarded-For is honored only after an operator explicitly says the
-        # preceding proxy is trusted. A client cannot otherwise spoof its key.
-        if self.trust_proxy_headers:
-            forwarded_for = request.headers.get("x-forwarded-for")
-            if forwarded_for:
-                first = forwarded_for.split(",", 1)[0].strip()
-                if first:
-                    return first
-            real_ip = request.headers.get("x-real-ip")
-            if real_ip:
-                return real_ip.strip()
-        return request.client.host if request.client else "unknown"
+        return get_edge_authenticated_client_ip(request)
 
     def check(self, request: Request) -> RateLimitDecision | None:
-        if not self.enabled or request.method != "POST":
+        if not self.enabled:
             return None
 
         path = request.url.path
         rule = next((candidate for candidate in self.rules if candidate.pattern.match(path)), None)
-        if rule is None or rule.limit <= 0 or rule.window_seconds <= 0:
+        if (
+            rule is None
+            or request.method not in rule.methods
+            or rule.limit <= 0
+            or rule.window_seconds <= 0
+        ):
             return None
 
         key = (rule.name, self._identity(request))
@@ -164,7 +196,7 @@ class RateLimiter:
         for rule in self.rules:
             if rule.name == name:
                 updated.append(
-                    RateLimitRule(rule.name, limit, rule.window_seconds, rule.pattern)
+                RateLimitRule(rule.name, limit, rule.window_seconds, rule.pattern, rule.methods)
                 )
             else:
                 updated.append(rule)

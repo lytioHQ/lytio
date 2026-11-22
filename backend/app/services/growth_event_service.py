@@ -159,8 +159,17 @@ def sanitize_event_payload(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def record_event(db: AsyncSession, payload: dict[str, Any]) -> tuple[GrowthEvent, bool]:
-    """Persist an event exactly once by client_event_id."""
+async def record_event(
+    db: AsyncSession,
+    payload: dict[str, Any],
+    *,
+    commit: bool = True,
+) -> tuple[GrowthEvent, bool]:
+    """Persist an event once by client_event_id.
+
+    Transactional callers may pass ``commit=False`` to commit the event with
+    their own bookkeeping row (for example, marking an outbox row completed).
+    """
     existing = await db.execute(
         select(GrowthEvent).where(GrowthEvent.client_event_id == payload["client_event_id"])
     )
@@ -170,5 +179,6 @@ async def record_event(db: AsyncSession, payload: dict[str, Any]) -> tuple[Growt
 
     event = GrowthEvent(**payload)
     db.add(event)
-    await db.commit()
+    if commit:
+        await db.commit()
     return event, True

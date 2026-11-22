@@ -16,12 +16,17 @@ Design constraints:
 import difflib
 import json
 import re
-from datetime import datetime, timezone
+import asyncio
+from contextlib import AbstractAsyncContextManager
+from datetime import datetime, timedelta, timezone
+from typing import Callable
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.logging_config import logger
 from app.models.action_item import ActionItem
+from app.models.action_event_outbox import ActionEventOutbox
 from app.models.analysis_run import AnalysisRun
 from app.schemas.action_item import (
     ACTION_STATUSES,
@@ -29,8 +34,272 @@ from app.schemas.action_item import (
 )
 from app.services import action_execution_service
 from app.services import analysis_run_service
+from app.services import growth_event_service
+from app.services.feature_flags import is_enabled
 
 MATCH_THRESHOLD = 0.85
+OUTBOX_RETRY_BASE_SECONDS = 30
+OUTBOX_RETRY_MAX_SECONDS = 600
+OUTBOX_MAX_ATTEMPTS = 8
+
+
+def next_retry_at(
+    now: datetime,
+    attempts: int,
+    *,
+    base_seconds: int = OUTBOX_RETRY_BASE_SECONDS,
+    max_seconds: int = OUTBOX_RETRY_MAX_SECONDS,
+) -> datetime:
+    """Return capped exponential backoff for the just-recorded attempt."""
+    if attempts < 1:
+        raise ValueError("attempts must be positive")
+    delay = min(base_seconds * (2 ** (attempts - 1)), max_seconds)
+    return now + timedelta(seconds=delay)
+
+
+async def enqueue_action_created_events(
+    created: list[ActionItem],
+    user_id: int,
+    *,
+    session: AsyncSession,
+) -> None:
+    """Queue one durable event per action in the same business transaction."""
+    if not is_enabled("growth_events_enabled"):
+        return
+    for action in created:
+        session.add(
+            ActionEventOutbox(
+                event_id=f"action-created-{action.id}",
+                action_id=action.id,
+                project_id=action.project_id,
+                user_id=user_id,
+                payload={
+                    "client_event_id": f"action-created-{action.id}",
+                    "event_name": "action_created",
+                    "source": "backend",
+                    "session_id": None,
+                    "anonymous_id": None,
+                    "user_id": user_id,
+                    "project_id": action.project_id,
+                    "is_test": False,
+                    "properties": {"action_id": action.id},
+                },
+                status="pending",
+                attempts=0,
+                next_attempt_at=datetime.now(timezone.utc),
+                last_error=None,
+            )
+        )
+
+
+async def process_action_event_outbox(
+    db: AsyncSession,
+    *,
+    limit: int = 100,
+    max_attempts: int = OUTBOX_MAX_ATTEMPTS,
+    now: datetime | None = None,
+) -> dict[str, int]:
+    """Deliver due action events once each using at-least-once semantics.
+
+    ``record_event`` deduplicates by client_event_id, so a crash between the
+    growth-event commit and outbox status commit is safe to retry.
+    """
+    if limit <= 0:
+        raise ValueError("limit must be positive")
+    if max_attempts <= 0:
+        raise ValueError("max_attempts must be positive")
+    current_time = now or datetime.now(timezone.utc)
+    if current_time.tzinfo is None:
+        current_time = current_time.replace(tzinfo=timezone.utc)
+    processed = 0
+    failed = 0
+
+    for _ in range(limit):
+        result = await db.execute(
+            select(ActionEventOutbox)
+            .where(
+                ActionEventOutbox.status == "pending",
+                ActionEventOutbox.next_attempt_at <= current_time,
+            )
+            .order_by(ActionEventOutbox.id)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        )
+        outbox = result.scalar_one_or_none()
+        if outbox is None:
+            break
+
+        outbox.attempts += 1
+        outbox.last_attempt_at = current_time
+        outbox.next_attempt_at = current_time
+        try:
+            payload = growth_event_service.sanitize_event_payload(outbox.payload)
+            await growth_event_service.record_event(db, payload, commit=False)
+        except ValueError as exc:
+            outbox_id = outbox.id
+            attempts = outbox.attempts
+            await db.rollback()
+            await db.execute(
+                update(ActionEventOutbox)
+                .where(ActionEventOutbox.id == outbox_id)
+                .values(
+                    status="failed",
+                    attempts=attempts,
+                    last_attempt_at=current_time,
+                    next_attempt_at=current_time,
+                    last_error=f"InvalidOutboxPayload {type(exc).__name__}: {exc}"[:2000],
+                )
+            )
+            await db.commit()
+            failed += 1
+            continue
+        except Exception as exc:
+            outbox_id = outbox.id
+            attempts = outbox.attempts
+            await db.rollback()
+            retry_status = "pending" if attempts < max_attempts else "failed"
+            await db.execute(
+                update(ActionEventOutbox)
+                .where(ActionEventOutbox.id == outbox_id)
+                .values(
+                    status=retry_status,
+                    attempts=attempts,
+                    last_attempt_at=current_time,
+                    next_attempt_at=next_retry_at(current_time, attempts),
+                    last_error=f"{type(exc).__name__}: {exc}"[:2000],
+                )
+            )
+            await db.commit()
+            failed += 1
+            continue
+
+        outbox.status = "completed"
+        outbox.processed_at = current_time
+        await db.commit()
+        processed += 1
+
+    return {"processed": processed, "failed": failed}
+
+
+async def run_action_event_outbox_worker(
+    session_factory: Callable[[], AbstractAsyncContextManager],
+    stop_event: asyncio.Event,
+    *,
+    interval_seconds: int = 30,
+    max_cycles: int | None = None,
+    worker_state: dict | None = None,
+) -> dict[str, int]:
+    """Continuously drain due outbox rows in bounded batches.
+
+    The loop owns only worker reliability. Core API requests use their own
+    sessions and do not share a transaction with this background loop.
+    """
+    if interval_seconds < 0:
+        raise ValueError("interval_seconds must not be negative")
+    cycles = 0
+    processed = 0
+    failed = 0
+    database_errors = 0
+
+    while max_cycles is None or cycles < max_cycles:
+        if stop_event.is_set():
+            break
+        cycles += 1
+        if not is_enabled("growth_events_enabled"):
+            logger.warning(
+                "outbox_worker_paused_feature_disabled",
+                extra={"event": "outbox_worker", "cycles": cycles},
+            )
+            if worker_state is not None:
+                worker_state["last_run_at"] = datetime.now(timezone.utc)
+                worker_state["last_result"] = {"processed": 0, "failed": 0}
+        else:
+            try:
+                async with session_factory() as db:
+                    result = await process_action_event_outbox(db)
+                processed += result["processed"]
+                failed += result["failed"]
+                if worker_state is not None:
+                    worker_state["last_run_at"] = datetime.now(timezone.utc)
+                    worker_state["last_result"] = result
+                if result["processed"] or result["failed"]:
+                    logger.info(
+                        "outbox_worker_cycle",
+                        extra={
+                            "event": "outbox_worker",
+                            "cycles": cycles,
+                            "processed": result["processed"],
+                            "failed": result["failed"],
+                        },
+                    )
+            except Exception as exc:
+                database_errors += 1
+                if worker_state is not None:
+                    worker_state["last_run_at"] = datetime.now(timezone.utc)
+                    worker_state["last_error"] = type(exc).__name__
+                logger.error(
+                    "outbox_worker_cycle_failed",
+                    extra={
+                        "event": "outbox_worker",
+                        "cycles": cycles,
+                        "error_type": type(exc).__name__,
+                    },
+                )
+
+        if max_cycles is not None and cycles >= max_cycles:
+            break
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=interval_seconds)
+        except TimeoutError:
+            pass
+
+    return {
+        "cycles": cycles,
+        "processed": processed,
+        "failed": failed,
+        "database_errors": database_errors,
+    }
+
+
+async def outbox_health(db: AsyncSession) -> dict[str, object]:
+    """Return aggregate outbox status without exposing payload contents."""
+    status_result = await db.execute(
+        select(ActionEventOutbox.status, func.count())
+        .group_by(ActionEventOutbox.status)
+    )
+    counts = {status: int(count) for status, count in status_result.all()}
+    pending_count = counts.get("pending", 0)
+    failed_count = counts.get("failed", 0)
+    completed_count = counts.get("completed", 0)
+    attempts_result = await db.execute(
+        select(func.max(ActionEventOutbox.attempts)).where(
+            ActionEventOutbox.status.in_(["pending", "failed"])
+        )
+    )
+    oldest_result = await db.execute(
+        select(func.min(ActionEventOutbox.created_at)).where(
+            ActionEventOutbox.status.in_(["pending", "failed"])
+        )
+    )
+    last_processed_result = await db.execute(
+        select(func.max(ActionEventOutbox.processed_at)).where(
+            ActionEventOutbox.status == "completed"
+        )
+    )
+    last_error_result = await db.execute(
+        select(func.max(ActionEventOutbox.updated_at)).where(
+            ActionEventOutbox.status == "failed"
+        )
+    )
+    return {
+        "pending": pending_count,
+        "failed": failed_count,
+        "completed": completed_count,
+        "max_retry_attempts": attempts_result.scalar_one_or_none() or 0,
+        "earliest_pending_or_failed_at": oldest_result.scalar_one_or_none(),
+        "last_processed_at": last_processed_result.scalar_one_or_none(),
+        "last_failed_at": last_error_result.scalar_one_or_none(),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -182,6 +451,8 @@ async def create_actions_from_run(
         created.append(action)
 
     if created:
+        await db.flush()
+        await enqueue_action_created_events(created, user_id, session=db)
         await db.commit()
         for action in created:
             await db.refresh(action)

@@ -1,5 +1,4 @@
 from fastapi import Depends, Header, HTTPException, status
-import os
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -30,11 +29,8 @@ async def get_current_user(
     return user
 
 
-ADMIN_EMAILS = {email.strip().lower() for email in os.getenv("ADMIN_EMAILS", "").split(",") if email.strip()}
-
-
 async def require_admin(user: User = Depends(get_current_user)) -> User:
-    """Enforce server-side admin authorization; frontend hiding is never sufficient."""
-    if not user.is_admin and user.email.lower() not in ADMIN_EMAILS:
+    """Authorize only through the controlled database admin flag."""
+    if not user.is_admin:
         raise HTTPException(status_code=403, detail="Admin access required")
     return user

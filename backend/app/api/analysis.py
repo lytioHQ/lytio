@@ -16,6 +16,7 @@ from app.providers.deepseek import DeepSeekProvider
 from app.services.analysis_engine import engine
 from app.core.logging_config import logger
 from app.services import audit_service
+from app.services.ai_spend import AiSpendDenied, AiSpendGuard
 
 
 router = APIRouter(prefix="/api/analysis", tags=["analysis"])
@@ -84,6 +85,30 @@ def _get_provider() -> DeepSeekProvider:
     return p
 
 
+def _provider_model() -> str:
+    return _get_provider()._model
+
+
+async def _authorize_ai(
+    db: AsyncSession,
+    *,
+    user_id: int,
+    request_kind: str,
+    reserved_tokens: int,
+):
+    guard = AiSpendGuard(db)
+    try:
+        reservation = await guard.authorize(
+            user_id=user_id,
+            model=_provider_model(),
+            request_kind=request_kind,
+            reserved_tokens=reserved_tokens,
+        )
+    except AiSpendDenied as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    return guard, reservation
+
+
 @router.post("/sales")
 async def analyze_sales(
     payload: AnalysisPayload,
@@ -96,6 +121,13 @@ async def analyze_sales(
             status_code=400,
             detail=f"Unknown analysis_direction '{payload.analysis_direction}'. Must be one of: {allowed}, or omitted for a full overview.",
         )
+
+    guard, reservation = await _authorize_ai(
+        db,
+        user_id=user.id,
+        request_kind="sales_analysis",
+        reserved_tokens=16384,
+    )
 
     try:
         result = await sales_plugin.analyze(
@@ -110,8 +142,13 @@ async def analyze_sales(
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except AiSpendDenied as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     except Exception as e:
+        await guard.fail(reservation)
         raise HTTPException(status_code=500, detail=f"Analysis failed: {e}")
+
+    await guard.complete(reservation, metadata=result.metadata)
 
     # Audit log + structured logging
     await audit_service.log_event(db, user.id, "analysis", payload.project_id)
@@ -200,6 +237,12 @@ async def chat_followup(
     }
 
     started_at = time.monotonic()
+    guard, reservation = await _authorize_ai(
+        db,
+        user_id=user.id,
+        request_kind="chat_followup",
+        reserved_tokens=2048,
+    )
 
     try:
         async with httpx.AsyncClient(timeout=60.0) as client:
@@ -214,10 +257,13 @@ async def chat_followup(
             resp.raise_for_status()
             raw = resp.json()
     except httpx.TimeoutException:
+        await guard.fail(reservation)
         raise HTTPException(status_code=504, detail="AI request timed out")
     except httpx.HTTPStatusError as e:
+        await guard.fail(reservation)
         raise HTTPException(status_code=502, detail=f"AI service error: {e.response.status_code}")
     except Exception as e:
+        await guard.fail(reservation)
         raise HTTPException(status_code=500, detail=f"Chat failed: {e}")
 
     latency_ms = int((time.monotonic() - started_at) * 1000)
@@ -227,15 +273,19 @@ async def chat_followup(
     except (KeyError, IndexError):
         raise HTTPException(status_code=500, detail="Unexpected AI response format")
 
-    usage = raw.get("usage", {})
+    usage = raw.get("usage") if isinstance(raw.get("usage"), dict) else {}
+
+    metadata = {
+        "model": raw.get("model", model),
+        "latency_ms": latency_ms,
+        "prompt_tokens": usage.get("prompt_tokens"),
+        "completion_tokens": usage.get("completion_tokens"),
+        "total_tokens": usage.get("total_tokens"),
+    }
+    await guard.complete(reservation, metadata=metadata)
 
     return {
         "answer": answer,
         "recommended_questions": get_recommendations(payload.plugin, payload.report_language),
-        "metadata": {
-            "model": raw.get("model", model),
-            "latency_ms": latency_ms,
-            "prompt_tokens": usage.get("prompt_tokens", 0),
-            "completion_tokens": usage.get("completion_tokens", 0),
-        },
+        "metadata": metadata,
     }

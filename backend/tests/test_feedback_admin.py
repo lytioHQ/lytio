@@ -53,15 +53,10 @@ def test_require_admin_rejects_regular_user():
         raise AssertionError("expected 403")
 
 
-def test_require_admin_accepts_database_flag_and_admin_email():
-    from app.api import deps
+def test_require_admin_accepts_only_database_flag():
     flagged = User(name="Flagged", email="flag@example.com", hashed_password="x")
     flagged.is_admin = True
     assert asyncio.run(require_admin(flagged)).id is None
-
-    deps.ADMIN_EMAILS.add("owner@lytio.co")
-    env_admin = User(name="Env", email="owner@lytio.co", hashed_password="x")
-    assert asyncio.run(require_admin(env_admin)).email == "owner@lytio.co"
 
 
 def test_feedback_api_routes_exist():

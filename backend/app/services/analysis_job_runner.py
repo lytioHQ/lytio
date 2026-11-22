@@ -39,6 +39,7 @@ from app.services import focused_insight_service
 from app.services import memory_service
 from app.services import memory_context as memory_context_service
 from app.services import analysis_result_quality
+from app.services.ai_spend import AiSpendDenied, AiSpendGuard, AiSpendReservation
 
 RUNNER_PROVIDER_TIMEOUT = float(os.getenv("ANALYSIS_JOB_PROVIDER_TIMEOUT", "180"))
 
@@ -197,6 +198,49 @@ async def run_analysis_job(job_id: int) -> None:
         )
 
 
+async def _reserve_ai_for_job(
+    job_id: int,
+    user_id: int,
+    request_kind: str,
+    reserved_tokens: int,
+    started_at: float,
+) -> AiSpendReservation | None:
+    try:
+        async with async_session() as db:
+            provider = DeepSeekProvider(timeout=RUNNER_PROVIDER_TIMEOUT, max_retries=0)
+            reservation = await AiSpendGuard(db).authorize(
+                user_id=user_id,
+                model=provider._model,
+                request_kind=request_kind,
+                reserved_tokens=reserved_tokens,
+            )
+    except AiSpendDenied as exc:
+        await _fail(job_id, exc.reason, "AI budget exhausted. Please try again later.", started_at)
+        return None
+    except Exception as exc:
+        await _fail(
+            job_id,
+            "AI_METERING_UNAVAILABLE",
+            "AI service is temporarily unavailable. Please try again later.",
+            started_at,
+            exc=exc,
+        )
+        return None
+    return reservation
+
+
+async def _record_ai_success(
+    reservation: AiSpendReservation, metadata: dict | None
+) -> None:
+    async with async_session() as db:
+        await AiSpendGuard(db).complete(reservation, metadata=metadata)
+
+
+async def _record_ai_failure(reservation: AiSpendReservation) -> None:
+    async with async_session() as db:
+        await AiSpendGuard(db).fail(reservation)
+
+
 async def _execute_job(job_id: int, started_at: float) -> None:
     """Run one job end-to-end: extract -> AI -> persist result -> create run."""
     async with async_session() as db:
@@ -259,10 +303,12 @@ async def _execute_job(job_id: int, started_at: float) -> None:
         if schema_mapping:
             mapping = schema_mapping
         else:
-            detection_obj = await detect_schema_intelligent(
-                dataset["headers"], dataset["column_types"], rows_sample=dataset["rows"][:200],
-                industry_hint=project.industry, source_file=saved_filename,
-            )
+            async with async_session() as schema_db:
+                detection_obj = await detect_schema_intelligent(
+                    dataset["headers"], dataset["column_types"], rows_sample=dataset["rows"][:200],
+                    industry_hint=project.industry, source_file=saved_filename,
+                    user_id=user_id, db=schema_db,
+                )
             blocked = core_confidence_blocked(detection_obj)
             if blocked:
                 await _fail(
@@ -309,6 +355,11 @@ async def _execute_job(job_id: int, started_at: float) -> None:
         memory_context_text = None
 
     try:
+        reservation = await _reserve_ai_for_job(
+            job_id, user_id, "full_analysis", 16384, started_at
+        )
+        if reservation is None:
+            return
         result = await plugin.analyze(
             engine,
             workbook_name=dataset["workbook_name"],
@@ -324,12 +375,15 @@ async def _execute_job(job_id: int, started_at: float) -> None:
             memory_context=memory_context_text,
         )
     except TimeoutError as exc:
+        await _record_ai_failure(reservation)
         await _fail(job_id, "provider_timeout", _provider_error_message("provider_timeout"), started_at)
         return
     except ValueError as exc:
+        await _record_ai_failure(reservation)
         await _fail(job_id, "invalid_data", "这份数据暂不支持分析，请检查数据格式。", started_at)
         return
     except Exception as exc:
+        await _record_ai_failure(reservation)
         code = "DATA_SERIALIZATION_ERROR" if isinstance(exc, TypeError) else "unknown"
         await _fail(job_id, code, "分析服务异常，请稍后重试。", started_at, exc=exc)
         return
@@ -341,6 +395,7 @@ async def _execute_job(job_id: int, started_at: float) -> None:
         )
         await _fail(job_id, code, _provider_error_message(code), started_at)
         return
+    await _record_ai_success(reservation, result.metadata)
     await _set_stage(job_id, "AI_ANALYSIS_SUCCESS")
     analysis_type = analysis_type_for(direction)
     memory_context_meta = memory_context_service.build_context_meta(
@@ -484,6 +539,11 @@ async def _run_focused_insight(job_id: int, started_at: float) -> None:
     engine.set_provider(DeepSeekProvider(timeout=RUNNER_PROVIDER_TIMEOUT, max_retries=0))
 
     try:
+        reservation = await _reserve_ai_for_job(
+            job_id, user_id, "focused_insight", FOCUSED_INSIGHT_MAX_TOKENS, started_at
+        )
+        if reservation is None:
+            return
         request = AnalysisEngine.build_request(
             workbook_name="focused_insight",
             sheet_name="focused_insight",
@@ -501,15 +561,20 @@ async def _run_focused_insight(job_id: int, started_at: float) -> None:
         )
         response = await engine.analyze(request)
     except TimeoutError as exc:
+        await _record_ai_failure(reservation)
         await _fail(job_id, "provider_timeout", str(exc), started_at)
         return
     except ValueError as exc:
+        await _record_ai_failure(reservation)
         await _fail(job_id, "invalid_data", str(exc), started_at)
         return
     except Exception as exc:
+        await _record_ai_failure(reservation)
         code = "DATA_SERIALIZATION_ERROR" if isinstance(exc, TypeError) else "unknown"
         await _fail(job_id, code, f"{type(exc).__name__}: {exc}", started_at, exc=exc)
         return
+
+    await _record_ai_success(reservation, response.metadata)
 
     card = focused_insight_service.parse_focused_output(
         response.summary, topic, report_language
@@ -628,10 +693,12 @@ async def _run_verification(job_id: int, started_at: float) -> None:
         if project_schema_mapping:
             schema_mapping = project_schema_mapping
         else:
-            detection_obj = await detect_schema_intelligent(
-                dataset["headers"], dataset["column_types"], rows_sample=dataset["rows"][:200],
-                industry_hint=project.industry, source_file=saved_filename,
-            )
+            async with async_session() as schema_db:
+                detection_obj = await detect_schema_intelligent(
+                    dataset["headers"], dataset["column_types"], rows_sample=dataset["rows"][:200],
+                    industry_hint=project.industry, source_file=saved_filename,
+                    user_id=user_id, db=schema_db,
+                )
             blocked = core_confidence_blocked(detection_obj)
             if blocked:
                 await _fail(
@@ -669,6 +736,11 @@ async def _run_verification(job_id: int, started_at: float) -> None:
                 "No markdown, no commentary, no empty fields."
             )
         try:
+            reservation = await _reserve_ai_for_job(
+                job_id, job.user_id, "verification", 16384, started_at
+            )
+            if reservation is None:
+                return
             request = AnalysisEngine.build_request(
                 workbook_name=dataset["workbook_name"],
                 sheet_name=dataset["sheet_name"],
@@ -682,15 +754,19 @@ async def _run_verification(job_id: int, started_at: float) -> None:
             )
             response = await engine.analyze(request)
         except TimeoutError as exc:
+            await _record_ai_failure(reservation)
             await _fail(job_id, "provider_timeout", _provider_error_message("provider_timeout"), started_at)
             return
         except ValueError as exc:
+            await _record_ai_failure(reservation)
             await _fail(job_id, "invalid_data", "这份数据暂不支持分析，请检查数据格式。", started_at)
             return
         except Exception as exc:
+            await _record_ai_failure(reservation)
             code = "DATA_SERIALIZATION_ERROR" if isinstance(exc, TypeError) else "unknown"
             await _fail(job_id, code, "分析服务异常，请稍后重试。", started_at, exc=exc)
             return
+        await _record_ai_success(reservation, response.metadata)
         if verification_parser.is_usable_comparison(response.summary):
             break
         logger.warning(

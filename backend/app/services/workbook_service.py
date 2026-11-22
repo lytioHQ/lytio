@@ -5,7 +5,6 @@ canonical dataset (first sheet headers / typed columns / rows) without HTTP
 coupling. The workbook router remains the public API contract.
 """
 
-from pathlib import Path
 from typing import Any
 
 import re
@@ -13,8 +12,7 @@ import re
 from openpyxl import load_workbook
 
 from app.core.logging_config import logger
-
-UPLOAD_DIR = Path("storage/uploads")
+from app.core.upload_storage import resolve_upload_path
 
 _DATE_RE = re.compile(r"^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?$")
 _DATE_RE_CN = re.compile(r"^\d{4}年\d{1,2}月\d{1,2}日$")
@@ -27,10 +25,6 @@ class WorkbookAccessError(RuntimeError):
     def __init__(self, code: str, message: str):
         super().__init__(message)
         self.code = code
-
-
-def resolve_upload_path(user_id: int, saved_filename: str) -> Path:
-    return UPLOAD_DIR / str(user_id) / saved_filename
 
 
 def _looks_like_date(value: Any) -> bool:

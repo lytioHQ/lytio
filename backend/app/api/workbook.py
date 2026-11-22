@@ -1,23 +1,22 @@
-from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from openpyxl import load_workbook
 from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
+from app.core.database import get_db
 from app.core.logging_config import logger
 from app.models.user import User
+from app.core.upload_storage import resolve_upload_path
 
 from app.services.workbook_service import _detect_type
 router = APIRouter(prefix="/api/workbook", tags=["workbook"])
 
-UPLOAD_DIR = Path("storage/uploads")
-
-
-def _resolve_upload(user_id: int, saved_filename: str) -> Path:
+def _resolve_upload(user_id: int, saved_filename: str):
     """Resolve a user-scoped upload path and log the lookup result."""
-    file_path = UPLOAD_DIR / str(user_id) / saved_filename
+    file_path = resolve_upload_path(user_id, saved_filename)
     logger.info(
         "workbook_file_lookup",
         extra={"event": "workbook", "user_id": user_id, "saved_filename": saved_filename, "exists": file_path.exists()},
@@ -81,7 +80,7 @@ def _col_letter(n: int) -> str:
     return result
 
 
-def _validate_file(file_path: Path) -> None:
+def _validate_file(file_path) -> None:
     if not file_path.exists():
         raise HTTPException(status_code=404, detail="File not found")
     if file_path.suffix.lower() not in (".xlsx", ".xls"):
@@ -286,7 +285,11 @@ class DetectFieldsResponse(BaseModel):
 
 
 @router.post("/detect-fields", response_model=DetectFieldsResponse)
-async def detect_fields(req: InspectRequest, user: User = Depends(get_current_user)):
+async def detect_fields(
+    req: InspectRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
     """Detect canonical sales field mappings for an uploaded workbook."
     Pure runtime detection - never writes to the database."""
     file_path = _resolve_upload(user.id, req.saved_filename)
@@ -300,6 +303,7 @@ async def detect_fields(req: InspectRequest, user: User = Depends(get_current_us
         detection = await detect_schema_intelligent(
             dataset["headers"], dataset["column_types"], rows_sample=dataset["rows"][:200],
             source_file=req.saved_filename,
+            user_id=user.id, db=db,
         )
     except Exception as exc:
         raise HTTPException(

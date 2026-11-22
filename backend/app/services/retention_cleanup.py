@@ -45,6 +45,17 @@ def cutoff_for_days(now: datetime, days: int) -> datetime:
     return (now.astimezone(timezone.utc) - timedelta(days=days)).replace(microsecond=0)
 
 
+def normalize_database_url(database_url: str) -> str:
+    """Convert the documented Postgres URLs to the async engine dialect."""
+    if database_url.startswith("postgresql+asyncpg://"):
+        return database_url
+    if database_url.startswith("postgresql://"):
+        return database_url.replace("postgresql://", "postgresql+asyncpg://", 1)
+    if database_url.startswith("postgres://"):
+        return database_url.replace("postgres://", "postgresql+asyncpg://", 1)
+    raise ValueError("DATABASE_URL must use postgresql:// or postgresql+asyncpg://")
+
+
 def _model_for(category: str):
     if category == "feedback":
         return Feedback
