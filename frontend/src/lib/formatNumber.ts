@@ -11,14 +11,15 @@
  *  - percent:         ratio input (0..1) -> locale-aware "12.3%"
  *  - never fabricate: null/NaN/undefined -> "—"
  *
- * Business currency is always CNY/RMB; changing the UI language never
- * converts amounts to another currency.
+ * Demo callers must always pass the currency from demoCurrencyForLang();
+ * language changes demo presentation, but never silently converts business
+ * amounts.
  *
  * M2.14.4 Phase 1 (P0): compact display never hides the full value. Every
  * currency formatter returns {display, full}; the full value is available for
  * native tooltips, and metric components never truncate with "..." or clip.
  */
-import type { UILanguage } from "@/lib/i18n";
+import type { UILanguage } from "./i18n";
 
 export const MISSING_VALUE = "—";
 

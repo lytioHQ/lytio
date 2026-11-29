@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { persistUiLang, resolveInitialUiLang, UILanguage } from "@/lib/i18n";
 
 /**
@@ -9,8 +9,14 @@ import { persistUiLang, resolveInitialUiLang, UILanguage } from "@/lib/i18n";
  * - initialize from localStorage -> browser -> IP cookie -> zh
  * - persist manual choices to localStorage + cookie + <html lang>
  */
-export function useUiLang() {
-  const [uiLang, setUiLang] = useState<UILanguage>(() => resolveInitialUiLang());
+export function useUiLang(initialLang?: UILanguage) {
+  const [uiLang, setUiLang] = useState<UILanguage>(
+    () => initialLang ?? resolveInitialUiLang(),
+  );
+
+  useEffect(() => {
+    if (initialLang) persistUiLang(initialLang);
+  }, [initialLang]);
 
   function handleUiLangChange(lang: UILanguage) {
     setUiLang(lang);

@@ -1,5 +1,7 @@
 "use client";
 
+import { apiFetch } from "@/lib/apiFetch";
+
 const ATTRIBUTION_KEY = "lytio.growth.attribution.v1";
 const GROWTH_SESSION_KEY = "lytio.growth.session";
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
@@ -16,7 +18,6 @@ export type GrowthEventName =
   | "analysis_failed"
   | "analysis_result_viewed"
   | "feedback_submitted"
-  | "action_created"
   | "action_executed"
   | "verification_completed"
   | "product_returned";
@@ -147,7 +148,7 @@ export function trackGrowthEvent(
   } catch { /* ignore */ }
 
   // Fire-and-forget by design. Analytics must never break the product path.
-  fetch(`${API}/api/growth/events`, {
+  apiFetch(`${API}/api/growth/events`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),

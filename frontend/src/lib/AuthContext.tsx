@@ -70,7 +70,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem(TOKEN_KEY, j.access_token);
     setToken(j.access_token);
     setUser(j.user);
-    trackGrowthEvent("register");
+    trackGrowthEvent("register", {}, { eventId: `register-${j.user.id}` });
   }, []);
 
   const logout = useCallback(() => {

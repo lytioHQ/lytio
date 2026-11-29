@@ -79,7 +79,15 @@ export default function FeedbackWidget() {
         const detail = await response.json().catch(() => null);
         throw new Error(typeof detail?.detail === "string" ? detail.detail : "Request failed");
       }
-      trackGrowthEvent("feedback_submitted", { type }, { projectId: projectId ? Number(projectId) : null });
+      const feedback = await response.json();
+      trackGrowthEvent(
+        "feedback_submitted",
+        { type },
+        {
+          projectId: projectId ? Number(projectId) : null,
+          eventId: `feedback-created-${feedback.id}`,
+        },
+      );
       setSubmitted(true);
     } catch {
       setError(T("feedback.error"));

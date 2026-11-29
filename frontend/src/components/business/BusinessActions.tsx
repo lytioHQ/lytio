@@ -209,9 +209,6 @@ export default function BusinessActions({
       const data = (await res.json()) as { created: ActionItem[]; existing: ActionItem[] };
       const createdCount = data.created?.length ?? 0;
       const existingCount = data.existing?.length ?? 0;
-      if (createdCount > 0) {
-        trackGrowthEvent("action_created", { created_count: createdCount }, { projectId: Number(projectId) });
-      }
       setFeedback({
         kind: "ok",
         text:
@@ -238,7 +235,15 @@ export default function BusinessActions({
         body: JSON.stringify({ kind: "execution", note, client_key: `ui-${item.id}-${Date.now()}` }),
       });
       if (!res.ok) throw new Error("failed");
-      trackGrowthEvent("action_executed", {}, { projectId: Number(item.project_id) });
+      const execution = (await res.json()) as { id: number };
+      trackGrowthEvent(
+        "action_executed",
+        {},
+        {
+          projectId: Number(item.project_id),
+          eventId: `action-executed-${execution.id}`,
+        },
+      );
       setNotes((n) => ({ ...n, [item.id]: "" }));
       setFeedback({ kind: "ok", text: T("action.execution.saved") });
       await loadActions();

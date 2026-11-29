@@ -48,3 +48,40 @@
       radial-gradient(50% 50% at 90% 20%, rgba(22, 163, 74, 0.07), transparent 70%);
   }
 }
+
+@layer components {
+  .landing-page {
+    --landing-navy: #0d2138;
+    --landing-warm-white: #fbf8f1;
+    --landing-soft-blue: #e8eff3;
+    --landing-soft-green: #e2eae3;
+    --landing-bronze: #b48a57;
+  }
+
+  .landing-serif {
+    font-family:
+      "Iowan Old Style",
+      "Palatino Linotype",
+      "Book Antiqua",
+      "Songti SC",
+      "Noto Serif SC",
+      Georgia,
+      serif;
+    font-feature-settings: "kern" 1;
+  }
+
+  .landing-blue-grid {
+    background-image:
+      linear-gradient(rgba(91, 119, 135, 0.055) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(91, 119, 135, 0.055) 1px, transparent 1px);
+    background-position: center top;
+    background-size: 36px 36px;
+  }
+
+  .landing-paper-grain {
+    background-image:
+      radial-gradient(circle at 20% 30%, rgba(180, 138, 87, 0.035) 0 0.6px, transparent 0.9px),
+      radial-gradient(circle at 70% 60%, rgba(18, 38, 61, 0.025) 0 0.5px, transparent 0.8px);
+    background-size: 5px 5px, 7px 7px;
+  }
+}

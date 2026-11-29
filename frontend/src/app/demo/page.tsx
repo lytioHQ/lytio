@@ -141,7 +141,7 @@ function VerificationSection({
     );
   }
   return (
-    <Card>
+    <Card className="overflow-hidden">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
         <span className="text-h4 text-ink">{T("demo.period.label", { n: period.period_id })}</span>
         {verification.verdict ? (
@@ -156,7 +156,7 @@ function VerificationSection({
           </span>
         )}
       </div>
-      <div className="mt-4 overflow-x-auto">
+      <div className="mt-4 w-full min-w-0 max-w-full overflow-x-auto">
         <table className="w-full min-w-[520px] border-collapse text-sm">
           <thead>
             <tr className="border-b border-border text-left text-caption text-secondary">
@@ -238,13 +238,13 @@ export default function DemoPage() {
   return (
     <main className="min-h-screen bg-canvas">
       {/* Demo Banner: sample data notice, no conversion CTA */}
-      <div className="border-b border-warning/20 bg-gradient-to-r from-warning-soft via-warning-soft/70 to-success-soft/40 px-4 py-3 text-center md:px-6">
+      <div className="border-b border-warning/20 bg-gradient-to-r from-warning-soft/80 via-warning-soft/70 to-success-soft/45 px-4 py-3 text-center backdrop-blur-sm md:px-6">
         <p className="text-sm leading-relaxed text-ink">&#x1f3ac; {T("demo.banner")}</p>
       </div>
 
       {/* Header */}
-      <header className="border-b border-border bg-surface">
-        <div className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-6 sm:flex-row sm:items-center sm:justify-between md:px-8">
+      <header className="sticky top-0 z-40 border-b border-border bg-surface/92 shadow-[0_1px_12px_rgba(15,23,42,0.05)] backdrop-blur-md">
+        <div className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center sm:justify-between md:px-8">
           <div className="min-w-0">
             <h1 className="text-xl font-semibold tracking-tight text-ink md:text-2xl">{T("demo.headerTitle")}</h1>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -268,7 +268,7 @@ export default function DemoPage() {
           <span className="text-caption font-medium text-secondary">{T("badge.legend")}</span>
         </div>
         {/* Period navigation + explainer (customer-facing definition) */}
-        <div className="rounded-card border border-border bg-surface p-5">
+        <div className="rounded-card border border-border bg-surface/90 p-5 shadow-[0_2px_14px_rgba(15,23,42,0.05)] backdrop-blur-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-semibold text-ink">{T("demo.period.title")}</h2>
@@ -283,7 +283,7 @@ export default function DemoPage() {
                   aria-pressed={periodIndex === n - 1}
                   className={`inline-flex h-9 min-w-9 items-center justify-center rounded-control border px-3 text-sm font-medium transition-colors ${
                     periodIndex === n - 1
-                      ? "border-accent/40 bg-accent-soft text-accent"
+                      ? "border-accent/40 bg-accent-soft text-accent shadow-[0_2px_10px_rgba(0,113,227,0.10)]"
                       : "border-border bg-surface text-secondary hover:bg-canvas hover:text-ink"
                   }`}
                 >
@@ -313,7 +313,7 @@ export default function DemoPage() {
                 <h3 className="text-base font-semibold text-ink">{T("metric.title")}</h3>
                 <p className="text-caption text-secondary">{T("metric.subtitle")}</p>
               </div>
-              <div className="mt-3 grid grid-cols-2 gap-4 lg:grid-cols-5">
+              <div className="mt-4 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
                 {DISPLAY_METRICS.map((name) => {
                   const m = period.computed_metrics.find((item) => item.metric_name === name);
                   if (!m) return null;
@@ -408,9 +408,9 @@ export default function DemoPage() {
         <section aria-label={T("demo.schema.title")}>
           <ScreenHeading index="S" title={T("demo.schema.title")} />
           <div className="mt-6">
-            <Card>
+            <Card className="overflow-hidden">
               <p className="max-w-[680px] text-body leading-relaxed text-secondary">{T("demo.schema.desc")}</p>
-              <div className="mt-5 overflow-x-auto">
+              <div className="mt-5 w-full min-w-0 max-w-full overflow-x-auto">
                 <table className="w-full min-w-[640px] border-collapse text-sm">
                   <thead>
                     <tr className="border-b border-border text-left text-caption text-secondary">

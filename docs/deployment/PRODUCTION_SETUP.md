@@ -73,8 +73,32 @@ uv run uvicorn app.main:app \    # Start server
 **Beta rate limiting:** the built-in limiter uses process-local counters. It is
 not a distributed limiter and does not share counts across workers or replicas.
 For public Beta, run one API process or configure and verify an edge/shared
-limiter. Set `RATE_LIMIT_TRUST_PROXY_HEADERS=true` only when the deployment is
-behind a trusted proxy that overwrites `X-Forwarded-For`.
+limiter.
+
+**Cloudflare Origin Authentication:** production business requests require a
+secret injected by a Cloudflare Request Header Transform Rule. The backend reads
+`EDGE_ORIGIN_AUTH_SECRETS` and validates the fixed header
+`X-Lytio-Origin-Auth` with `secrets.compare_digest()`. Only after that succeeds
+does it accept `CF-Connecting-IP` for rate-limit identity. Missing or invalid
+origin authentication fails closed with HTTP 403. `X-Forwarded-For` and
+`X-Real-IP` are never used for client identity.
+
+1. Generate a 256-bit secret locally; do not commit or print it.
+2. Set `EDGE_ORIGIN_AUTH_SECRETS` on the production `lytio` service only.
+3. Set `PUBLIC_API_HOSTS=api.lytio.co`.
+4. In Cloudflare, create a Request Header Transform Rule scoped to
+   `api.lytio.co` that **Set**s `X-Lytio-Origin-Auth` to the same secret.
+5. Exempt only `OPTIONS` CORS preflight, `GET /health`, and
+   `GET /api/config/ai-policy`.
+6. Do not configure the secret on `practical-happiness`.
+7. Rotate by adding the new backend secret, deploying so both are accepted,
+   changing Cloudflare to the new secret, verifying, then removing the old
+   backend secret.
+
+The Railway default domain remains available for rollback, but non-exempt
+business requests through it fail closed because the Cloudflare-injected secret
+is absent. Real Cloudflare Transform Rule behavior and production host rejection
+must be verified after separate production configuration authorization.
 
 ---
 
@@ -88,6 +112,12 @@ npm start          # Start on port 3000
 ```
 
 Set `NEXT_PUBLIC_API_BASE_URL` in `frontend/.env.local` to your backend URL.
+
+The API starts one in-process Outbox worker for action-created Growth events.
+It is bounded, uses PostgreSQL row locking, retries with capped exponential
+backoff, and exposes aggregate status only through
+`GET /api/admin/outbox/status`. Run one API process/replica unless a separate
+leader/lock design is added later.
 
 **Production considerations:**
 - Deploy to Vercel, or serve via nginx as static + SSR
@@ -121,10 +151,22 @@ If database is unavailable, the health endpoint returns `"status":"degraded"` wi
 | `DEEPSEEK_API_KEY` | Yes | — | DeepSeek API key |
 | `DEEPSEEK_BASE_URL` | No | `https://api.deepseek.com` | API base URL |
 | `DEEPSEEK_MODEL` | No | `deepseek-v4-pro` | Model name |
+| `AI_ENABLED` | No | `false` | Global AI kill switch; malformed values fail closed |
+| `AI_USER_REQUEST_LIMIT` | Required to enable AI | `10` | Authenticated-user request cap per window |
+| `AI_USER_REQUEST_WINDOW_SECONDS` | Required to enable AI | `3600` | User request window |
+| `AI_USER_TOKEN_LIMIT` | Required to enable AI | `120000` | Authenticated-user reserved-token cap per window |
+| `AI_USER_CONCURRENT_LIMIT` | Required to enable AI | `2` | Shared concurrent provider reservations per user |
+| `AI_GLOBAL_REQUEST_LIMIT` | Required to enable AI | `500` | Global request cap per window |
+| `AI_GLOBAL_REQUEST_WINDOW_SECONDS` | Required to enable AI | `3600` | Global request window |
+| `AI_GLOBAL_TOKEN_LIMIT` | Required to enable AI | `2000000` | Global reserved-token cap per window |
+| `AI_GLOBAL_BUDGET_USD` | Optional | unset | Global estimated-cost cap in USD |
+| `AI_MODEL_PRICES_USD_PER_1M_TOKENS` | Required with global budget | `{}` | JSON model price map, USD per 1M tokens |
 | `JWT_SECRET` | Yes in production | development default | Strong random secret; production startup fails if empty/default/example |
 | `JWT_ALGORITHM` | No | `HS256` | JWT algorithm |
 | `JWT_EXPIRE_MINUTES` | No | `10080` (7 days) | Token expiration |
 | `CORS_ORIGINS` | No | `http://localhost:3000` | Comma-separated allowed origins |
+| `EDGE_ORIGIN_AUTH_SECRETS` | Yes in production | — | Active and optional previous Cloudflare origin secrets, comma-separated |
+| `PUBLIC_API_HOSTS` | Yes in production | `api.lytio.co` | Hosts allowed for non-exempt business requests |
 | `APP_ENV` | No | `development` | `development` or `production` |
 | `APP_DEBUG` | No | `true` | Show detailed errors (dev only) |
 

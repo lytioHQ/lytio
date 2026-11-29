@@ -108,7 +108,11 @@ export function useAnalysisPipeline(options?: PipelineOptions) {
       const j = await r.json();
       if (!r.ok) { setError(j.detail || "Upload failed"); setFailed(true); return; }
       setUploadResult(j); setFile(null);
-      trackGrowthEvent("workbook_uploaded", { file_size: j.file_size || 0 }, { projectId });
+      trackGrowthEvent(
+        "workbook_uploaded",
+        { file_size: j.file_size || 0 },
+        { projectId, eventId: `workbook-uploaded-${j.saved_filename}` },
+      );
       if (fileInputRef.current) fileInputRef.current.value = "";
       await runPipeline(j.saved_filename);
     } catch { setError("Upload failed."); setFailed(true); }
