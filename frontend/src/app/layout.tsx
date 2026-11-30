@@ -26,6 +26,7 @@ import FeedbackWidget from "@/components/FeedbackWidget";
 import ErrorMonitor from "@/components/ErrorMonitor";
 import HtmlLangSync from "@/components/HtmlLangSync";
 import { isUILanguage, UI_LANG_DETECT_COOKIE } from "@/lib/i18n";
+import { InitialUiLangProvider } from "@/lib/InitialUiLangContext";
 
 export default async function RootLayout({
   children,
@@ -39,12 +40,14 @@ export default async function RootLayout({
   return (
     <html lang={htmlLang}>
       <body className="min-h-screen bg-canvas text-ink antialiased">
-        <AuthProvider>
-          {children}
-          <FeedbackWidget />
-          <ErrorMonitor />
-          <HtmlLangSync />
-        </AuthProvider>
+        <InitialUiLangProvider initialUiLang={htmlLang}>
+          <AuthProvider>
+            {children}
+            <FeedbackWidget />
+            <ErrorMonitor />
+            <HtmlLangSync />
+          </AuthProvider>
+        </InitialUiLangProvider>
       </body>
     </html>
   );

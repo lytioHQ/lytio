@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { TOKEN_KEY } from "@/lib/apiFetch";
 import { trackGrowthEvent } from "@/lib/growthTracking";
-import { UILanguage, ReportLanguage, SUPPORTED_REPORT_LANGS, getReportLang, resolveInitialUiLang, persistUiLang } from "@/lib/i18n";
+import { UILanguage, ReportLanguage, SUPPORTED_REPORT_LANGS, getReportLang, persistUiLang } from "@/lib/i18n";
+import { useInitialUiLang } from "@/lib/InitialUiLangContext";
 
 interface UploadResult { original_filename: string; saved_filename: string; file_size: number; status: string; }
 interface DataRow { row_index: number; values: (string | number | boolean | null)[]; }
@@ -72,7 +73,8 @@ export function useAnalysisPipeline(options?: PipelineOptions) {
   const [extractData, setExtractData] = useState<ExtractResult | null>(null);
   const [semanticData, setSemanticData] = useState<SemanticResult | null>(null);
   const [activeIndustry, setActiveIndustry] = useState("sales");
-  const [uiLang, setUiLang] = useState<UILanguage>(() => resolveInitialUiLang());
+  const initialUiLang = useInitialUiLang();
+  const [uiLang, setUiLang] = useState<UILanguage>(initialUiLang);
   const [reportLang, setReportLang] = useState<ReportLanguage>(() =>
     loadSetting<ReportLanguage>("excelpilot_report_lang", "follow", (v) => v === "follow" || (SUPPORTED_REPORT_LANGS as readonly string[]).includes(v) ? (v as ReportLanguage) : null)
   );

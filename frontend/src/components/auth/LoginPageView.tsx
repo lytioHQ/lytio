@@ -8,9 +8,10 @@ import { useUiLang } from "@/lib/useUiLang";
 import { t, UILanguage } from "@/lib/i18n";
 import { Button, Card } from "@/components/ui";
 import { buttonBaseClasses, buttonVariantClasses } from "@/components/ui/Button";
+import primaryDarkLogo from "../../../../public/logo/lytio-primary-dark.svg";
 
 const inputClasses =
-  "h-12 w-full rounded-control border border-border bg-surface px-4 text-base text-ink placeholder:text-secondary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/40";
+  "editorial-input rounded-[2px] text-base placeholder:text-secondary";
 
 export default function LoginPage({ forcedLang }: { forcedLang?: UILanguage }) {
   const { login } = useAuth();
@@ -37,37 +38,75 @@ export default function LoginPage({ forcedLang }: { forcedLang?: UILanguage }) {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-canvas px-4 py-16">
-      <div className="w-full max-w-md">
-        <div className="mb-8 text-center">
-          <h1 className="text-h1 text-ink">Lytio</h1>
-          <p className="mt-2 text-base text-secondary">{T("auth.login.title")}</p>
-        </div>
-        <Card className="p-6 md:p-8">
-          <form onSubmit={handleSubmit} className="space-y-5">
-            {error && <div className="rounded-control border border-danger/20 bg-danger/5 px-4 py-2.5 text-sm text-danger">{error}</div>}
-            <div>
-              <label className="mb-1.5 block text-sm font-medium text-ink">{T("auth.login.email")}</label>
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required className={inputClasses} placeholder={T("auth.login.emailPlaceholder")} />
+    <main className="editorial-page min-h-screen overflow-x-clip">
+      <div className="grid min-h-screen lg:grid-cols-[0.82fr_1.18fr]">
+        <section className="editorial-band editorial-band--navy relative overflow-hidden px-6 py-12 lg:px-10 lg:py-16">
+          <div className="editorial-container relative z-10 flex h-full flex-col justify-center">
+            <img
+              src={primaryDarkLogo.src}
+              alt="Lytio"
+              className="h-[48px] max-w-[160px] object-contain md:h-[56px]"
+            />
+            <div className="mt-8 flex items-center gap-4">
+              <span aria-hidden className="editorial-rule" />
+              <p className="editorial-eyebrow">{T("auth.login.title")}</p>
             </div>
-            <div>
-              <label className="mb-1.5 block text-sm font-medium text-ink">{T("auth.login.password")}</label>
-              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required className={inputClasses} placeholder={T("auth.login.passwordPlaceholder")} />
+            <h1 className="mt-6 max-w-[520px] text-[36px] font-semibold leading-[1.08] text-[#FAF7EF] md:text-[46px]">
+              {T("auth.login.title")}
+            </h1>
+          </div>
+        </section>
+
+        <section className="editorial-band editorial-band--warm flex items-center justify-center px-4 py-12 md:px-8 lg:px-10 lg:py-16">
+          <div className="editorial-container w-full max-w-md">
+            <div className="mb-8">
+              <h2 className="text-[28px] font-semibold leading-[1.2] text-[#12263D]">
+                {T("auth.login.title")}
+              </h2>
             </div>
-            <Button type="submit" disabled={loading} className="w-full">
-              {loading ? T("auth.login.signingIn") : T("auth.login.signIn")}
-            </Button>
-          </form>
-        </Card>
-        <p className="mt-5 text-center text-sm text-secondary">
-          {T("auth.login.noAccount")}{" "}
-          <Link href="/register" className="font-medium text-accent hover:underline">{T("auth.login.createOne")}</Link>
-        </p>
-        <div className="mt-4 flex justify-center">
-          <Link href="/demo" className={`${buttonBaseClasses} ${buttonVariantClasses.secondary}`}>
-            {T("auth.tryDemo")}
-          </Link>
-        </div>
+            <Card variant="editorial" className="p-6 md:p-8">
+              <form onSubmit={handleSubmit} className="space-y-5">
+                {error && <div className="rounded-[2px] border border-[#D08C8C] bg-[#FDEBEB] px-4 py-2.5 text-sm text-[#8F2C2C]">{error}</div>}
+                <div>
+                  <label className="editorial-label" htmlFor="login-email">{T("auth.login.email")}</label>
+                  <input
+                    id="login-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    className={inputClasses}
+                    placeholder={T("auth.login.emailPlaceholder")}
+                  />
+                </div>
+                <div>
+                  <label className="editorial-label" htmlFor="login-password">{T("auth.login.password")}</label>
+                  <input
+                    id="login-password"
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    className={inputClasses}
+                    placeholder={T("auth.login.passwordPlaceholder")}
+                  />
+                </div>
+                <Button type="submit" variant="editorial" disabled={loading} className="w-full">
+                  {loading ? T("auth.login.signingIn") : T("auth.login.signIn")}
+                </Button>
+              </form>
+            </Card>
+            <p className="mt-5 text-center text-sm text-[#596877]">
+              {T("auth.login.noAccount")}{" "}
+              <Link href="/register" className="font-medium text-[#785B37] hover:underline">{T("auth.login.createOne")}</Link>
+            </p>
+            <div className="mt-4 flex justify-center">
+              <Link href="/demo" className={`${buttonBaseClasses} ${buttonVariantClasses["editorial-soft"]}`}>
+                {T("auth.tryDemo")}
+              </Link>
+            </div>
+          </div>
+        </section>
       </div>
     </main>
   );

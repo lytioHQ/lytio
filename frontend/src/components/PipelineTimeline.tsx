@@ -37,7 +37,7 @@ export default function PipelineTimeline({ lang, stage, failed = false }: Props)
   const activeIdx = ORDER.includes(stage) ? ORDER.indexOf(stage) : -1;
 
   return (
-    <Card>
+    <Card variant="editorial">
       <h3 className="mb-5 text-base font-semibold text-ink">{t(lang, "timeline.title")}</h3>
       <ol className="relative">
         {ORDER.map((step, i) => {

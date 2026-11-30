@@ -24,10 +24,10 @@ export default function RecommendationCards({ questions, onSelect, sending, t }:
             key={i}
             onClick={() => !sending && onSelect(q)}
             disabled={sending}
-            className="group rounded-card border border-border bg-surface p-4 text-left transition-colors hover:border-accent/40 hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-50"
+          className="group rounded-[2px] border border-[#CFC4B4] bg-[#FFFDF9] p-4 text-left transition-colors hover:border-[#B48A57]/50 hover:bg-[#E8EFF3] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <div className="flex items-start gap-3">
-              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-control bg-accent/10 text-xs font-bold text-accent transition-colors group-hover:bg-accent group-hover:text-white">
+              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-[2px] bg-[#F1E7D8] text-xs font-bold text-[#785B37] transition-colors group-hover:bg-[#B48A57] group-hover:text-[#FAF7EF]">
                 {i + 1}
               </span>
               <p className="text-body font-medium text-ink">{q}</p>

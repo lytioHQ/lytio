@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { persistUiLang, resolveInitialUiLang, UILanguage } from "@/lib/i18n";
+import { persistUiLang, UILanguage } from "@/lib/i18n";
+import { useInitialUiLang } from "@/lib/InitialUiLangContext";
 
 /**
  * Shared UI-language state for client pages (M2.3.2).
@@ -10,8 +11,9 @@ import { persistUiLang, resolveInitialUiLang, UILanguage } from "@/lib/i18n";
  * - persist manual choices to localStorage + cookie + <html lang>
  */
 export function useUiLang(initialLang?: UILanguage) {
+  const initialUiLang = useInitialUiLang();
   const [uiLang, setUiLang] = useState<UILanguage>(
-    () => initialLang ?? resolveInitialUiLang(),
+    () => initialLang ?? initialUiLang,
   );
 
   useEffect(() => {

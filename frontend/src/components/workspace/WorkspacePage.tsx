@@ -13,7 +13,8 @@ import LandingPage from "@/components/landing/LandingPage";
 import BetaBanner from "@/components/BetaBanner";
 import LanguageSelector from "@/components/LanguageSelector";
 import { Button, Card, SectionTitle } from "@/components/ui";
-import { persistUiLang, resolveInitialUiLang, t, UILanguage } from "@/lib/i18n";
+import { persistUiLang, t, UILanguage } from "@/lib/i18n";
+import { useInitialUiLang } from "@/lib/InitialUiLangContext";
 
 interface Project {
   id: number;
@@ -50,8 +51,9 @@ const inputClasses =
 export default function WorkspacePage({ forcedLang }: { forcedLang?: UILanguage }) {
   const { user, loading: authLoading, logout } = useAuth();
   const router = useRouter();
+  const initialUiLang = useInitialUiLang();
   const [uiLang, setUiLang] = useState<UILanguage>(
-    () => forcedLang ?? resolveInitialUiLang(),
+    () => forcedLang ?? initialUiLang,
   );
 
   useEffect(() => {
@@ -193,9 +195,9 @@ export default function WorkspacePage({ forcedLang }: { forcedLang?: UILanguage 
   }
 
   return (
-    <main className="min-h-screen bg-canvas">
+    <main className="editorial-page min-h-screen overflow-x-clip">
       <BetaBanner lang={uiLang} />
-      <header className="sticky top-0 z-40 border-b border-border bg-surface/92 shadow-[0_1px_12px_rgba(15,23,42,0.05)] backdrop-blur-md">
+      <header className="editorial-band editorial-band--warm sticky top-0 z-40 border-b border-[#CFC4B4] bg-[#FBF8F1]/95 shadow-[0_1px_12px_rgba(18,38,61,0.05)] backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3.5 md:flex-row md:items-center md:justify-between md:gap-6 md:px-6">
           <div>
             <img src={monoLogo.src} alt="Lytio" className="h-[44px] w-auto md:h-[48px]" />
@@ -219,7 +221,7 @@ export default function WorkspacePage({ forcedLang }: { forcedLang?: UILanguage 
         </div>
       </header>
 
-      <div className="mx-auto max-w-5xl px-6 py-12 space-y-10">
+      <div className="editorial-container max-w-5xl space-y-12 px-4 py-12 md:px-8">
         {/* Security Notice */}
         <SecurityNotice lang={uiLang} />
 
@@ -272,7 +274,7 @@ export default function WorkspacePage({ forcedLang }: { forcedLang?: UILanguage 
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {projects.map((p) => (
               <Link key={p.id} href={`/project/${p.id}`} className="group block h-full">
-                <Card variant="interactive" className="flex h-full flex-col">
+                <Card variant="editorial" className="flex h-full flex-col">
                   <div className="flex items-start justify-between gap-3">
                     <h3 className="text-base font-semibold text-ink">{p.title}</h3>
                     <span className="shrink-0 rounded-full bg-canvas px-2.5 py-1 text-xs font-medium capitalize text-secondary">{p.industry}</span>
@@ -295,7 +297,7 @@ export default function WorkspacePage({ forcedLang }: { forcedLang?: UILanguage 
       {/* New Analysis Modal */}
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
-          <div className="w-full max-w-md space-y-5 rounded-card border border-border bg-surface p-6 shadow-[0_4px_16px_rgba(0,0,0,0.12)]">
+          <div className="w-full max-w-md space-y-5 rounded-[2px] border border-[#CFC4B4] bg-[#FFFDF9] p-6 shadow-[0_4px_16px_rgba(18,38,61,0.12)]">
             <h3 className="text-lg font-semibold text-ink">{T("home.modalTitle")}</h3>
             {error && <div className="rounded-control border border-danger/20 bg-danger/5 px-3 py-2 text-sm text-danger">{error}</div>}
             <div>

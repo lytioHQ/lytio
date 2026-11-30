@@ -27,7 +27,7 @@ export default function AnalysisHistoryPanel({ lang, entries }: Props) {
   const T = (key: string) => t(lang, key);
 
   return (
-    <Card>
+    <Card variant="editorial">
       <div className="mb-4 flex items-baseline justify-between">
         <h3 className="text-h3 text-ink">{T("history.title")}</h3>
         <span className="text-caption text-secondary">{T("history.session")}</span>

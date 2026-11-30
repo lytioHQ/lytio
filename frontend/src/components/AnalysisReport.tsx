@@ -49,7 +49,7 @@ export default function AnalysisReport({
   const hasMultiLang = !!metadata.multi_language;
 
   const reportHeader = (
-    <div className="overflow-hidden rounded-card border border-border bg-ink">
+    <div className="editorial-band editorial-band--navy overflow-hidden rounded-[2px] border border-[#B48A57]/35 bg-[#0A1834]">
       <div className="px-6 py-8 md:px-8 md:py-10">
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white/60">
           {plugin === "sales" ? t("report.salesIntel") : t("report.pluginAnalysis", { plugin })}
@@ -85,10 +85,10 @@ export default function AnalysisReport({
         )}
 
         {/* Executive Summary */}
-        {es && <ExecutiveSummaryCard content={es.content} lang={lang} />}
+        {es && <ExecutiveSummaryCard content={es.content} lang={lang} tone="editorial" />}
 
         {/* Business Health */}
-        {bh && <BusinessHealthCard data={bh} lang={lang} />}
+        {bh && <BusinessHealthCard data={bh} lang={lang} tone="editorial" />}
 
         {/* Key Metrics */}
         {result.metrics && result.metrics.length > 0 && <MetricGrid metrics={result.metrics} lang={lang} />}

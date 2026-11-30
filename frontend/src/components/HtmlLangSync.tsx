@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { resolveInitialUiLang } from "@/lib/i18n";
+import { useInitialUiLang } from "@/lib/InitialUiLangContext";
 
 /**
  * M2.3: keeps <html lang> in sync with the resolved UI language after hydration.
@@ -9,8 +9,9 @@ import { resolveInitialUiLang } from "@/lib/i18n";
  * full client resolution (localStorage -> navigator -> cookie -> zh) once mounted.
  */
 export default function HtmlLangSync() {
+  const initialUiLang = useInitialUiLang();
   useEffect(() => {
-    document.documentElement.lang = resolveInitialUiLang();
-  }, []);
+    document.documentElement.lang = initialUiLang;
+  }, [initialUiLang]);
   return null;
 }

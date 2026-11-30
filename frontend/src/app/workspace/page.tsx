@@ -59,7 +59,7 @@ export default function WorkspacePage() {
   ];
 
   return (
-    <main className="min-h-screen bg-canvas">
+    <main className="editorial-page min-h-screen overflow-x-clip">
       <WorkspaceHeader
         title={ws.title}
         subtitle={ws.subtitle}
@@ -69,7 +69,7 @@ export default function WorkspacePage() {
         v1Label={"\u2190 " + T("chat.title")}
       />
 
-      <div className="mx-auto max-w-5xl space-y-8 px-4 py-8 md:px-8 md:py-10">
+      <div className="editorial-container max-w-5xl space-y-8 px-4 py-8 md:px-8 md:py-10">
         {/* Error */}
         {pipe.error && (
           <div className="rounded-control border border-danger/20 bg-danger/5 px-5 py-4">

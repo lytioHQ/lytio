@@ -21,7 +21,7 @@ export default function BusinessInsightJourney({ lang, phase }: Props) {
   const phaseIdx = ORDER.indexOf(phase);
 
   return (
-    <Card>
+    <Card variant="editorial">
       <div className="mb-5 flex items-baseline justify-between">
         <h3 className="text-h3 text-ink">{t(lang, "journey.title")}</h3>
         <span className="text-caption text-secondary">

@@ -4436,22 +4436,15 @@ function readCookie(name: string): string | null {
 }
 
 /**
- * Resolve the UI language for the current browser:
- * 1. localStorage (user manual choice, highest priority)
- * 2. navigator.language (browser language; IP must NOT override it)
- * 3. excelpilot_ui_lang_detect cookie (IP country inferred by Edge middleware)
- * 4. "zh" (product default)
+ * Resolve the hydration-safe initial UI language. The server writes the
+ * cookie-derived language to <html lang>; the client must render that same
+ * value before hydration. navigator.language is intentionally not consulted
+ * here because it is client-only and causes React hydration mismatches.
  */
 export function resolveInitialUiLang(): UILanguage {
-  if (typeof window !== "undefined") {
-    try {
-      const saved = window.localStorage.getItem(UI_LANG_STORAGE_KEY);
-      if (isUILanguage(saved)) return saved;
-    } catch { /* ignore */ }
-  }
-  if (typeof navigator !== "undefined") {
-    const browserLang = browserToLang(navigator.language);
-    if (browserLang) return browserLang;
+  if (typeof document !== "undefined") {
+    const htmlLang = document.documentElement.getAttribute("lang");
+    if (isUILanguage(htmlLang)) return htmlLang;
   }
   const detected = readCookie(UI_LANG_DETECT_COOKIE);
   if (isUILanguage(detected)) return detected;

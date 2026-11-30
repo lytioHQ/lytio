@@ -35,7 +35,7 @@ export default function LanguageSelector({ lang, onChange }: Props) {
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex h-9 items-center gap-1.5 rounded-control border border-border bg-surface px-3.5 text-sm font-medium text-ink transition-colors hover:bg-canvas"
+        className="inline-flex h-9 items-center gap-1.5 rounded-[2px] border border-[#CFC4B4] bg-[#FBF8F1] px-3.5 text-sm font-medium text-[#12263D] transition-colors hover:bg-[#E8EFF3]"
       >
         <span>{LANG_LABELS[lang]}</span>
         <svg className="h-3.5 w-3.5 text-secondary" viewBox="0 0 20 20" fill="currentColor" aria-hidden>
@@ -47,7 +47,7 @@ export default function LanguageSelector({ lang, onChange }: Props) {
         <ul
           role="listbox"
           aria-label={t(lang, "lang.uiLabel")}
-          className="absolute right-0 z-50 mt-1.5 w-36 overflow-hidden rounded-card border border-border bg-surface py-1.5 shadow-[0_4px_16px_rgba(0,0,0,0.08)]"
+          className="absolute right-0 z-50 mt-1.5 w-36 overflow-hidden rounded-[2px] border border-[#CFC4B4] bg-[#FFFDF9] py-1.5 shadow-[0_4px_16px_rgba(18,38,61,0.10)]"
         >
           {SUPPORTED_UI_LANGS.map((code) => (
             <li key={code} role="option" aria-selected={code === lang}>

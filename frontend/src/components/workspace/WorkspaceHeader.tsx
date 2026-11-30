@@ -14,8 +14,8 @@ interface Props {
 
 export default function WorkspaceHeader({ title, subtitle, lang, onLangChange, pluginLabel, v1Label }: Props) {
   return (
-    <header className="border-b border-border bg-surface">
-      <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-6 md:px-8">
+    <header className="editorial-band editorial-band--warm border-b border-[#CFC4B4] bg-[#FBF8F1]">
+      <div className="editorial-container mx-auto flex max-w-5xl items-center justify-between px-4 py-6 md:px-8">
         <div className="min-w-0">
           <h1 className="text-[26px] font-semibold tracking-tight text-ink md:text-[28px]">{title}</h1>
           <p className="mt-1 text-[15px] leading-relaxed text-secondary md:text-base">{subtitle}</p>

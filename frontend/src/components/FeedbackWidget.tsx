@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { isUILanguage, resolveInitialUiLang, t, UILanguage } from "@/lib/i18n";
+import { isUILanguage, t, UILanguage } from "@/lib/i18n";
+import { useInitialUiLang } from "@/lib/InitialUiLangContext";
 import { useAuth } from "@/lib/AuthContext";
 import { apiFetch } from "@/lib/apiFetch";
 import { trackGrowthEvent } from "@/lib/growthTracking";
@@ -15,10 +16,11 @@ const FEEDBACK_TYPES: FeedbackType[] = ["page", "data", "feature", "other"];
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 
 const inputClasses =
-  "w-full rounded-control border border-border bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-secondary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/40";
+  "editorial-input rounded-[2px] text-sm placeholder:text-secondary";
 
 export default function FeedbackWidget() {
-  const [lang, setLang] = useState<UILanguage>(() => resolveInitialUiLang());
+  const initialUiLang = useInitialUiLang();
+  const [lang, setLang] = useState<UILanguage>(initialUiLang);
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<FeedbackType | null>(null);
   const [desc, setDesc] = useState("");
@@ -101,7 +103,7 @@ export default function FeedbackWidget() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="fixed bottom-5 right-5 z-40 rounded-full bg-ink px-4 py-2.5 text-sm font-semibold text-white shadow-[0_4px_16px_rgba(0,0,0,0.15)] transition-colors hover:bg-ink-hover"
+        className="fixed bottom-5 right-5 z-40 rounded-[2px] border border-[#17314A] bg-[#17314A] px-4 py-2.5 text-sm font-semibold text-[#FAF7EF] shadow-[0_4px_16px_rgba(18,38,61,0.16)] transition-colors hover:bg-[#25425E]"
       >
         {T("feedback.button")}
       </button>
@@ -109,7 +111,7 @@ export default function FeedbackWidget() {
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/30" onClick={reset} aria-hidden />
-          <div className="relative w-full max-w-md rounded-card border border-border bg-surface p-6 shadow-[0_4px_16px_rgba(0,0,0,0.12)]">
+          <div className="relative w-full max-w-md rounded-[2px] border border-[#CFC4B4] bg-[#FFFDF9] p-6 shadow-[0_4px_16px_rgba(18,38,61,0.12)]">
             {submitted ? (
               <div className="space-y-4 text-center">
                 <h3 className="text-h3 text-ink">{T("feedback.thanks")}</h3>
