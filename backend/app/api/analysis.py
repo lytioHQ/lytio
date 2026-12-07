@@ -1,3 +1,4 @@
+import json
 import re
 import time
 
@@ -16,7 +17,10 @@ from app.providers.deepseek import DeepSeekProvider
 from app.services.analysis_engine import engine
 from app.core.logging_config import logger
 from app.services import audit_service
+from app.services import project_service
 from app.services.ai_spend import AiSpendDenied, AiSpendGuard
+from app.services.relevance_guard import evaluate_business_relevance, file_sha256
+from app.services.workbook_service import WorkbookAccessError, extract_canonical_dataset
 
 
 router = APIRouter(prefix="/api/analysis", tags=["analysis"])
@@ -38,6 +42,7 @@ class AnalysisPayload(BaseModel):
     ui_language: str = "zh"
     project_id: int | None = None
     analysis_direction: str | None = None
+    relevance_confirmed: bool = False
 
 
 class ChatMessage(BaseModel):
@@ -58,6 +63,8 @@ class ChatPayload(BaseModel):
     question: str
     history: list[ChatMessage] = []
     project_id: int | None = None
+    saved_filename: str | None = None
+    relevance_confirmed: bool = False
 
 
 def _detect_multi_language(headers: list[str]) -> bool:
@@ -87,6 +94,102 @@ def _get_provider() -> DeepSeekProvider:
 
 def _provider_model() -> str:
     return _get_provider()._model
+
+
+async def _load_bound_dataset(
+    db: AsyncSession,
+    *,
+    user: User,
+    project_id: int | None,
+    saved_filename: str | None,
+):
+    """Load and hash the only dataset that this direct AI call may use."""
+    if not project_id:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "MISSING_PROJECT_BINDING", "message": "缺少项目绑定，无法进行服务端数据分析。"},
+        )
+
+    project = await project_service.get_project(db, project_id, user.id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    bound_project_id = int(project.id)
+    bound_saved_filename = str(project.saved_filename or "")
+    schema_mapping = project.schema_mapping if isinstance(project.schema_mapping, dict) else {}
+    schema_mapping = json.loads(json.dumps(schema_mapping, ensure_ascii=False))
+    if not bound_saved_filename:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "MISSING_PROJECT_FILE", "message": "项目尚未绑定 Excel 文件。"},
+        )
+    if saved_filename and saved_filename != bound_saved_filename:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "PROJECT_FILE_MISMATCH", "message": "请求文件与项目绑定文件不一致。"},
+        )
+
+    schema_mapping = project.schema_mapping if isinstance(project.schema_mapping, dict) else {}
+    guard_profile = schema_mapping.get("guard_profile") if isinstance(schema_mapping.get("guard_profile"), dict) else {}
+    selected_sheet = guard_profile.get("data_profile", {}).get("sheet_name") if isinstance(guard_profile.get("data_profile"), dict) else None
+
+    try:
+        dataset = extract_canonical_dataset(
+            user.id,
+            bound_saved_filename,
+            sheet_name=selected_sheet,
+        )
+        from app.core.upload_storage import resolve_upload_path
+
+        file_hash = file_sha256(resolve_upload_path(user.id, bound_saved_filename).read_bytes())
+    except WorkbookAccessError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "INVALID_PROJECT_SHEET", "message": "项目绑定的 Sheet 不存在。"},
+        ) from exc
+    except OSError as exc:
+        raise HTTPException(status_code=503, detail="Workbook is temporarily unavailable") from exc
+
+    return {
+        "project_id": bound_project_id,
+        "saved_filename": bound_saved_filename,
+        "schema_mapping": schema_mapping,
+    }, dataset, file_hash
+
+
+async def _evaluate_bound_dataset(
+    *,
+    bound_project: dict,
+    dataset: dict,
+    file_hash: str,
+    relevance_confirmed: bool,
+):
+    """Re-run relevance on server data; confirmation only covers a saved review."""
+    relevance = evaluate_business_relevance(dataset, file_sha256=file_hash)
+    if relevance.status == "PASSED":
+        return relevance
+
+    schema_mapping = bound_project.get("schema_mapping") if isinstance(bound_project.get("schema_mapping"), dict) else {}
+    guard_profile = schema_mapping.get("guard_profile") if isinstance(schema_mapping.get("guard_profile"), dict) else {}
+    data_profile = guard_profile.get("data_profile") if isinstance(guard_profile.get("data_profile"), dict) else {}
+    pending_review = (
+        guard_profile.get("status") == "REVIEW_REQUIRED"
+        and data_profile.get("file_sha256") == file_hash
+        and data_profile.get("sheet_name") == dataset.get("sheet_name")
+    )
+    if relevance.status == "REVIEW_REQUIRED" and relevance_confirmed and pending_review:
+        return relevance
+
+    code = "RELEVANCE_REJECTED" if relevance.status == "REJECTED" else "RELEVANCE_REVIEW_REQUIRED"
+    raise HTTPException(
+        status_code=422,
+        detail={
+            "code": code,
+            "guard_result": relevance.to_dict(),
+            "confirmation_accepted": False,
+        },
+    )
 
 
 async def _authorize_ai(
@@ -121,6 +224,20 @@ async def analyze_sales(
             status_code=400,
             detail=f"Unknown analysis_direction '{payload.analysis_direction}'. Must be one of: {allowed}, or omitted for a full overview.",
         )
+    requested_user_id = user.id
+
+    project, dataset, file_hash = await _load_bound_dataset(
+        db,
+        user=user,
+        project_id=payload.project_id,
+        saved_filename=payload.saved_filename,
+    )
+    relevance = await _evaluate_bound_dataset(
+        bound_project=project,
+        dataset=dataset,
+        file_hash=file_hash,
+        relevance_confirmed=payload.relevance_confirmed,
+    )
 
     guard, reservation = await _authorize_ai(
         db,
@@ -132,11 +249,11 @@ async def analyze_sales(
     try:
         result = await sales_plugin.analyze(
             engine,
-            workbook_name=payload.saved_filename,
-            sheet_name=payload.sheet_name,
-            headers=payload.headers,
-            column_types=payload.column_types,
-            rows=payload.rows,
+            workbook_name=project["saved_filename"],
+            sheet_name=dataset["sheet_name"],
+            headers=dataset["headers"],
+            column_types=dataset["column_types"],
+            rows=dataset["rows"],
             language=payload.report_language,
             analysis_direction=payload.analysis_direction,
         )
@@ -151,18 +268,18 @@ async def analyze_sales(
     await guard.complete(reservation, metadata=result.metadata)
 
     # Audit log + structured logging
-    await audit_service.log_event(db, user.id, "analysis", payload.project_id)
-    logger.info("analysis_completed", extra={"event": "analysis", "user_id": user.id, "project_id": payload.project_id})
+    await audit_service.log_event(db, requested_user_id, "analysis", payload.project_id)
+    logger.info("analysis_completed", extra={"event": "analysis", "user_id": requested_user_id, "project_id": payload.project_id})
 
     metadata = result.metadata
-    metadata["multi_language"] = _detect_multi_language(payload.headers)
+    metadata["multi_language"] = _detect_multi_language(dataset["headers"])
     effective_direction = payload.analysis_direction or "overview"
     metadata["analysis_direction"] = effective_direction
     metadata["analysis_type"] = analysis_type_for(payload.analysis_direction)
 
     response = {
         "plugin": payload.plugin,
-        "sheet": payload.sheet_name,
+        "sheet": dataset["sheet_name"],
         "summary": result.summary,
         "highlights": result.highlights,
         "warnings": result.warnings,
@@ -184,12 +301,25 @@ async def chat_followup(
     db: AsyncSession = Depends(get_db),
 ):
     """Follow-up conversation based on current analysis context."""
+    project, dataset, file_hash = await _load_bound_dataset(
+        db,
+        user=user,
+        project_id=payload.project_id,
+        saved_filename=payload.saved_filename,
+    )
+    await _evaluate_bound_dataset(
+        bound_project=project,
+        dataset=dataset,
+        file_hash=file_hash,
+        relevance_confirmed=payload.relevance_confirmed,
+    )
+
     provider = _get_provider()
 
     lang_name = LANG_NAMES.get(payload.report_language, "Chinese")
 
     context_parts = [f"You are a senior data analyst assistant. Respond in {lang_name}."]
-    context_parts.append(f"You are analyzing a worksheet named '{payload.sheet_name}'.")
+    context_parts.append(f"You are analyzing a worksheet named '{dataset['sheet_name']}'.")
 
     if payload.report_summary:
         context_parts.append(f"\n## Current Analysis Report Summary\n{payload.report_summary}")
@@ -200,15 +330,15 @@ async def chat_followup(
     if payload.report_warnings:
         context_parts.append("\n## Risks\n" + "\n".join(f"- {w}" for w in payload.report_warnings))
 
-    if payload.headers:
+    if dataset["headers"]:
         col_info = "\n".join(
-            f"  - {h} ({payload.column_types.get(h, 'unknown')})"
-            for h in payload.headers
+            f"  - {h} ({dataset['column_types'].get(h, 'unknown')})"
+            for h in dataset["headers"]
         )
         context_parts.append(f"\n## Dataset Columns\n{col_info}")
 
-    if payload.rows:
-        sample = payload.rows[:30]
+    if dataset["rows"]:
+        sample = dataset["rows"][:30]
         data_text = "\n".join(" | ".join(str(v) for v in row) for row in sample)
         context_parts.append(f"\n## Sample Data ({len(sample)} rows)\n{data_text}")
 

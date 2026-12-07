@@ -99,6 +99,7 @@ export function useVerificationJob(projectId: number | null, initialJobId?: numb
       parent_run_id: number | null;
       purpose: string;
       saved_filename: string;
+      sheet_name?: string | null;
       original_filename?: string | null;
       idempotency_key?: string;
     }): Promise<VerificationJob | null> => {

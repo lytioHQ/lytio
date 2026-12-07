@@ -49,7 +49,11 @@ async def save_schema_mapping(
 
 
 async def ensure_schema_mapping(
-    db: AsyncSession, project_id: int, user_id: int,
+    db: AsyncSession,
+    project_id: int,
+    user_id: int,
+    *,
+    sheet_name: str | None = None,
 ) -> dict | None:
     """Auto-detect and persist a mapping when a project has none yet.
     Never blocks upload or analysis on detection failures."""
@@ -61,7 +65,11 @@ async def ensure_schema_mapping(
     try:
         from app.services.schema_intelligence import detect_schema_intelligent
         from app.services.workbook_service import extract_canonical_dataset
-        dataset = extract_canonical_dataset(user_id, project.saved_filename)
+        dataset = extract_canonical_dataset(
+            user_id,
+            project.saved_filename,
+            sheet_name=sheet_name,
+        )
         detection = await detect_schema_intelligent(
             dataset["headers"], dataset["column_types"], rows_sample=dataset["rows"][:200],
             industry_hint=project.industry, source_file=project.saved_filename,

@@ -94,6 +94,9 @@ async def create_verification_job(
             "parent_run_id": parent.id,
             "saved_filename": data.saved_filename,
             "original_filename": data.original_filename,
+            "sheet_name": data.sheet_name,
+            "context_confirmed": data.context_confirmed,
+            "reanalysis_requested": data.reanalysis_requested,
         },
         ensure_ascii=False,
     )

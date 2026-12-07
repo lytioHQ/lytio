@@ -53,6 +53,7 @@ function authHeaders(): Record<string, string> {
 
 export function useAnalysisPipeline(options?: PipelineOptions) {
   const { projectId, analysisDirection, onComplete } = options || {};
+  const [pipelineProjectId, setPipelineProjectId] = useState(projectId);
   const [status, setStatus] = useState<"loading" | "running" | "offline">("loading");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -99,6 +100,15 @@ export function useAnalysisPipeline(options?: PipelineOptions) {
     setFailed(false);
     setSaved(false);
   }
+
+  // Clear project-scoped state during render, before any handler can submit
+  // the previous project's context to the next project.
+  if (pipelineProjectId !== projectId) {
+    setPipelineProjectId(projectId);
+    reset();
+  }
+
+  const projectContextCurrent = pipelineProjectId === projectId;
 
   async function handleUpload() {
     if (!file) return;
@@ -169,7 +179,7 @@ export function useAnalysisPipeline(options?: PipelineOptions) {
       const r = await fetch(apiUrl + "/api/analysis/sales", {
         method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({
-          saved_filename: uploadResult.saved_filename, sheet_name: sheet.sheet,
+          saved_filename: projectId ? "" : uploadResult.saved_filename, sheet_name: sheet.sheet,
           headers: xs.headers, column_types: columnTypes,
           rows: xs.rows.map((row: DataRow) => row.values),
           plugin: "sales", report_language: effectiveReportLang, ui_language: uiLang,
@@ -241,13 +251,26 @@ export function useAnalysisPipeline(options?: PipelineOptions) {
 
   return {
     status, fileInputRef, file, setFile, uploading, processing, analyzing,
-    uploadResult, error, validated, analysis, chatContext, initialQuestions,
-    extractData, semanticData, activeIndustry, setActiveIndustry,
+    pipelineProjectId,
+    uploadResult: projectContextCurrent ? uploadResult : null,
+    error,
+    validated: projectContextCurrent ? validated : null,
+    analysis: projectContextCurrent ? analysis : null,
+    chatContext: projectContextCurrent ? chatContext : null,
+    initialQuestions: projectContextCurrent ? initialQuestions : [],
+    extractData: projectContextCurrent ? extractData : null,
+    semanticData: projectContextCurrent ? semanticData : null,
+    activeIndustry, setActiveIndustry,
     uiLang, setUiLang: handleUiLangChange,
     reportLang, setReportLang: handleReportLangChange,
     apiUrl, ready,
-    resultData, isLegacy, handleUpload, handleAnalyze,
-    runSavedFile, saved,
-    stage, failed,
+    projectId,
+    resultData: projectContextCurrent ? resultData : null,
+    isLegacy: projectContextCurrent ? isLegacy : false,
+    handleUpload, handleAnalyze,
+    runSavedFile,
+    saved: projectContextCurrent ? saved : false,
+    stage: projectContextCurrent ? stage : "idle",
+    failed: projectContextCurrent ? failed : false,
   };
 }

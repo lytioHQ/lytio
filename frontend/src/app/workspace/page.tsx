@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 
 import AnalysisReport from "@/components/AnalysisReport";
 import ChatPanel from "@/components/ChatPanel";
@@ -25,7 +26,10 @@ const WORKSPACE_LABELS: Record<string, { title: string; subtitle: string }> = {
 };
 
 export default function WorkspacePage() {
-  const pipe = useAnalysisPipeline();
+  const searchParams = useSearchParams();
+  const queryProjectId = Number(searchParams.get("project_id") ?? searchParams.get("projectId"));
+  const projectId = Number.isInteger(queryProjectId) && queryProjectId > 0 ? queryProjectId : null;
+  const pipe = useAnalysisPipeline({ projectId });
   const session = useAnalysisSession();
   const [activeDirection, setActiveDirection] = useState<ContinueDirection | null>(null);
 
@@ -153,6 +157,8 @@ export default function WorkspacePage() {
         {pipe.analysis && pipe.chatContext && (
           <SectionCard title={T("recs.title")}>
             <ChatPanel
+              key={`chat-${pipe.projectId ?? "no-project"}`}
+              projectId={pipe.projectId ?? null}
               lang={pipe.uiLang}
               reportLang={pipe.reportLang}
               t={(key, params) => t(pipe.uiLang, key, params)}

@@ -79,6 +79,8 @@ export default function VerifyPage() {
   const [purpose, setPurpose] = useState<VerificationPurpose | null>(null);
   const [parentRunId, setParentRunId] = useState<number | null>(null);
   const [newFile, setNewFile] = useState<UploadedFile | null>(null);
+  const [sheetNames, setSheetNames] = useState<string[]>([]);
+  const [selectedSheet, setSelectedSheet] = useState("");
   const [uploading, setUploading] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -161,7 +163,18 @@ export default function VerifyPage() {
       const r = await apiFetch(`${API}/api/upload`, { method: "POST", body: fd });
       if (!r.ok) throw new Error("Upload failed");
       const up = await r.json();
+      const inspect = await apiFetch(`${API}/api/workbook/inspect`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ saved_filename: up.saved_filename }),
+      });
+      const names = inspect.ok ? ((await inspect.json())?.worksheet_names || []) : [];
+      setSheetNames(names);
+      setSelectedSheet(names.length === 1 ? names[0] : "");
       setNewFile({ original_filename: up.original_filename, saved_filename: up.saved_filename });
+      if (!inspect.ok || names.length === 0) {
+        setPageError("无法读取工作簿 Sheet 信息，请重新上传。");
+      }
     } catch {
       setPageError(T("verify.uploadError"));
     } finally {
@@ -171,12 +184,17 @@ export default function VerifyPage() {
 
   async function startVerification() {
     if (!newFile) return;
+    if (!selectedSheet) {
+      setPageError("请选择包含业务数据的 Sheet 后再开始验证。");
+      return;
+    }
     setPageError(null);
     const effectivePurpose = purpose ?? "general_verification";
     const created = await jobFlow.create({
       parent_run_id: parentRunId,
       purpose: effectivePurpose,
       saved_filename: newFile.saved_filename,
+      sheet_name: selectedSheet || null,
       original_filename: newFile.original_filename,
       idempotency_key: `verify:${projectId}:${parentRunId ?? "auto"}:${effectivePurpose}:${newFile.saved_filename}`,
     });
@@ -271,6 +289,21 @@ export default function VerifyPage() {
                 <div className="mt-4 rounded-control border border-border bg-muted p-4">
                   <p className="text-[15px] font-medium text-ink">{newFile.original_filename}</p>
                   <p className="mt-1 text-sm text-secondary">{T("verify.newDataReady")}</p>
+                  {sheetNames.length > 1 && (
+                    <div className="mt-3">
+                      <label className="mb-1.5 block text-sm font-medium text-ink">选择业务 Sheet</label>
+                      <select
+                        value={selectedSheet}
+                        onChange={(event) => setSelectedSheet(event.target.value)}
+                        className="w-full rounded-control border border-border bg-surface px-3 py-2.5 text-sm text-ink"
+                      >
+                        <option value="">请选择 Sheet</option>
+                        {sheetNames.map((name) => (
+                          <option key={name} value={name}>{name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <label className="mt-4 inline-flex h-11 cursor-pointer items-center justify-center rounded-control bg-ink px-5 text-sm font-medium text-white transition-colors hover:bg-ink-hover">
@@ -306,7 +339,7 @@ export default function VerifyPage() {
                 </div>
                 {pageError && <p className="mt-3 text-sm text-danger">{pageError}</p>}
                 <div className="mt-6 flex flex-wrap justify-end gap-3">
-                  <button type="button" onClick={() => { setNewFile(null); setPageError(null); }} className={SECONDARY}>{T("verify.changeData")}</button>
+                  <button type="button" onClick={() => { setNewFile(null); setSheetNames([]); setSelectedSheet(""); setPageError(null); }} className={SECONDARY}>{T("verify.changeData")}</button>
                   <button type="button" onClick={startVerification} className={PRIMARY}>{T("verify.startVerification")}</button>
                 </div>
               </Card>

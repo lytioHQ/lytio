@@ -74,6 +74,9 @@ export default function WorkspacePage({ forcedLang }: { forcedLang?: UILanguage 
   const [newFile, setNewFile] = useState<File | null>(null);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
+  const [pendingLink, setPendingLink] = useState<{ projectId: number; savedFilename: string } | null>(null);
+  const [sheetOptions, setSheetOptions] = useState<Array<{ name: string; row_count?: number }>>([]);
+  const [selectedSheet, setSelectedSheet] = useState("");
   const [plan, setPlan] = useState<{ plan: string; remaining_days: number } | null>(null);
 
   useEffect(() => { if (!authLoading && !user) {} /* show landing page */ }, [authLoading, user, router]);
@@ -141,11 +144,25 @@ export default function WorkspacePage({ forcedLang }: { forcedLang?: UILanguage 
       const upload = await r2.json();
 
       // 3. Link file to project
-      await fetch(API + "/api/projects/" + project.id + "/file", {
+      const r3 = await fetch(API + "/api/projects/" + project.id + "/file", {
         method: "PATCH",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
         body: JSON.stringify({ original_filename: upload.original_filename, saved_filename: upload.saved_filename }),
       });
+      if (!r3.ok) {
+        const payload = await r3.json().catch(() => null);
+        const detail = payload?.detail;
+        const guard = detail?.guard_result;
+        if (Array.isArray(guard?.sheet_options) && guard.sheet_options.length) {
+          setPendingLink({ projectId: project.id, savedFilename: upload.saved_filename });
+          setSheetOptions(guard.sheet_options);
+          setSelectedSheet(guard.sheet_options[0]?.name || "");
+          setError("请选择包含业务数据的 Sheet 后继续。");
+          return;
+        }
+        const reason = detail?.context_result?.reasons?.[0] || guard?.reasons?.[0] || "文件未通过业务相关性检查。";
+        throw new Error(reason);
+      }
 
       trackGrowthEvent(
         "project_created",
@@ -162,6 +179,33 @@ export default function WorkspacePage({ forcedLang }: { forcedLang?: UILanguage 
       router.push("/project/" + project.id);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : T("home.createFailed"));
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function confirmSelectedSheet() {
+    if (!pendingLink || !selectedSheet || !token) return;
+    setCreating(true); setError("");
+    try {
+      const response = await fetch(`${API}/api/projects/${pendingLink.projectId}/file`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          original_filename: newFile?.name || "workbook.xlsx",
+          saved_filename: pendingLink.savedFilename,
+          sheet_name: selectedSheet,
+          relevance_confirmed: true,
+        }),
+      });
+      if (!response.ok) throw new Error("所选 Sheet 仍未通过业务相关性检查。");
+      setShowModal(false);
+      setPendingLink(null);
+      setSheetOptions([]);
+      setSelectedSheet("");
+      router.push(`/project/${pendingLink.projectId}`);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "文件未通过业务相关性检查。");
     } finally {
       setCreating(false);
     }
@@ -327,7 +371,28 @@ export default function WorkspacePage({ forcedLang }: { forcedLang?: UILanguage 
                 <input type="file" accept=".xlsx,.xls" onChange={(e) => setNewFile(e.target.files?.[0] || null)} className="hidden" />
               </label>
             </div>
+            {sheetOptions.length > 0 && (
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-ink">选择业务 Sheet</label>
+                <select
+                  value={selectedSheet}
+                  onChange={(event) => setSelectedSheet(event.target.value)}
+                  className={inputClasses}
+                >
+                  {sheetOptions.map((sheet) => (
+                    <option key={sheet.name} value={sheet.name}>
+                      {sheet.name}{typeof sheet.row_count === "number" ? ` (${sheet.row_count})` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div className="flex justify-end gap-3 pt-2">
+              {pendingLink && selectedSheet ? (
+                <Button onClick={confirmSelectedSheet} disabled={creating}>
+                  继续分析
+                </Button>
+              ) : null}
               <Button variant="secondary" onClick={() => setShowModal(false)}>{T("home.cancel")}</Button>
               <Button onClick={handleCreate} disabled={creating || !newTitle.trim() || !newFile}>
                 {creating ? T("home.creating") : T("home.createAnalysis")}

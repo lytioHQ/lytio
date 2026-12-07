@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.growth_event import GrowthEvent
 
 ALLOWED_EVENT_NAMES = {
+    "page_view",
     "landing_view",
     "register",
     "login",

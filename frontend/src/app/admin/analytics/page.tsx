@@ -31,6 +31,24 @@ interface Summary {
       events_without_user_id?: number;
     };
   };
+  access?: {
+    summary?: {
+      availability?: string;
+      reason?: string;
+      total_page_views?: number;
+      sessions?: number;
+      unique_ips?: number;
+      anonymous_ids?: number;
+      authenticated_users?: number;
+      raw_ip_not_stored?: boolean;
+      daily_trend?: Array<{ date: string; page_views: number; unique_ips: number; sessions: number }>;
+    };
+    ip_summary?: Array<{ ip_hash: string; page_views: number; sessions: number; raw_ip_not_stored: boolean }>;
+    sources?: Array<{
+      source: string; medium: string; term: string; page_views: number; sessions: number;
+      registers: number; demo_opens: number; analysis_started: number; conversion_rate: number | null;
+    }>;
+  };
   feedback: {
     availability: string; reason?: string;
     total?: number; by_status?: Record<string, number>; processing_rate?: number | null;
@@ -45,18 +63,21 @@ export default function AdminAnalyticsPage() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [range, setRange] = useState<"" | "7" | "30">("");
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     try {
-      const response = await apiFetch(`${API}/api/admin/analytics/summary`);
+      const params = new URLSearchParams();
+      if (range) params.set("start", new Date(Date.now() - Number(range) * 86400000).toISOString());
+      const response = await apiFetch(`${API}/api/admin/analytics/summary?${params.toString()}`);
       if (response.status === 401 || response.status === 403) throw new Error(T("feedback.admin.unauthorized"));
       if (!response.ok) throw new Error(T("feedback.admin.error"));
       setSummary(await response.json());
     } catch (e) {
       setError(e instanceof Error ? e.message : T("feedback.admin.error"));
     } finally { setLoading(false); }
-  }, [uiLang]);
+  }, [uiLang, range]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -68,7 +89,18 @@ export default function AdminAnalyticsPage() {
             <Link href="/" className="text-sm text-secondary transition-colors hover:text-ink">{T("feedback.admin.back")}</Link>
             <h1 className="text-xl font-semibold tracking-tight text-ink md:text-2xl">{T("growth.admin.title")}</h1>
           </div>
-          <LanguageSelector lang={uiLang} onChange={handleUiLangChange} />
+          <div className="flex items-center gap-3">
+            <select
+              value={range}
+              onChange={(event) => setRange(event.target.value as "" | "7" | "30")}
+              className="rounded-control border border-border bg-surface px-3 py-1.5 text-sm text-ink"
+            >
+              <option value="">All time</option>
+              <option value="7">Last 7 days</option>
+              <option value="30">Last 30 days</option>
+            </select>
+            <LanguageSelector lang={uiLang} onChange={handleUiLangChange} />
+          </div>
         </div>
       </header>
 
@@ -78,6 +110,104 @@ export default function AdminAnalyticsPage() {
 
         {summary ? (
           <>
+            <Card>
+              <div className="border-b border-border px-5 py-4"><p className="text-base font-semibold text-ink">Site access</p></div>
+              {summary.access?.summary?.availability === "unavailable" ? (
+                <p className="px-5 py-8 text-sm text-secondary">No page views</p>
+              ) : (
+                <>
+                  <div className="grid gap-4 px-5 py-5 sm:grid-cols-5">
+                    <div><p className="text-caption text-secondary">Page Views</p><p className="text-h3 text-ink">{summary.access?.summary?.total_page_views ?? "—"}</p></div>
+                    <div><p className="text-caption text-secondary">Sessions</p><p className="text-h3 text-ink">{summary.access?.summary?.sessions ?? "—"}</p></div>
+                    <div><p className="text-caption text-secondary">Unique IPs</p><p className="text-h3 text-ink">{summary.access?.summary?.unique_ips ?? "—"}</p></div>
+                    <div><p className="text-caption text-secondary">Anonymous IDs</p><p className="text-h3 text-ink">{summary.access?.summary?.anonymous_ids ?? "—"}</p></div>
+                    <div><p className="text-caption text-secondary">Users</p><p className="text-h3 text-ink">{summary.access?.summary?.authenticated_users ?? "—"}</p></div>
+                  </div>
+                  <p className="px-5 pb-4 text-caption text-secondary">RAW_IP_NOT_STORED · IP hashes are pseudonymous</p>
+                  {summary.access?.summary?.daily_trend?.length ? (
+                    <div className="overflow-x-auto border-t border-border">
+                      <table className="w-full min-w-[520px] text-sm">
+                        <thead><tr className="border-b border-border text-left text-caption text-secondary">
+                          <th className="px-5 py-3">Date</th>
+                          <th className="px-3 py-3">Page views</th>
+                          <th className="px-3 py-3">Unique IPs</th>
+                          <th className="px-5 py-3">Sessions</th>
+                        </tr></thead>
+                        <tbody>
+                          {summary.access?.summary?.daily_trend?.map((row) => (
+                            <tr key={row.date} className="border-b border-border last:border-none">
+                              <td className="px-5 py-3 text-ink">{row.date}</td>
+                              <td className="px-3 py-3 text-secondary">{row.page_views}</td>
+                              <td className="px-3 py-3 text-secondary">{row.unique_ips}</td>
+                              <td className="px-5 py-3 text-secondary">{row.sessions}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : null}
+                </>
+              )}
+            </Card>
+
+            {summary.access?.ip_summary?.length ? (
+              <Card>
+                <div className="border-b border-border px-5 py-4"><p className="text-base font-semibold text-ink">IP access</p></div>
+                <div className="overflow-x-auto border-t border-border">
+                  <table className="w-full min-w-[520px] text-sm">
+                    <thead><tr className="border-b border-border text-left text-caption text-secondary">
+                      <th className="px-5 py-3">IP hash</th>
+                      <th className="px-3 py-3">Page views</th>
+                      <th className="px-5 py-3">Sessions</th>
+                    </tr></thead>
+                    <tbody>
+                      {summary.access.ip_summary.map((row) => (
+                        <tr key={row.ip_hash} className="border-b border-border last:border-none">
+                          <td className="px-5 py-3 font-mono text-xs text-ink">{row.ip_hash}</td>
+                          <td className="px-3 py-3 text-secondary">{row.page_views}</td>
+                          <td className="px-5 py-3 text-secondary">{row.sessions}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            ) : null}
+
+            {summary.access?.sources?.length ? (
+              <Card>
+                <div className="border-b border-border px-5 py-4"><p className="text-base font-semibold text-ink">Campaign sources</p></div>
+                <div className="overflow-x-auto border-t border-border">
+                  <table className="w-full min-w-[720px] text-sm">
+                    <thead><tr className="border-b border-border text-left text-caption text-secondary">
+                      <th className="px-5 py-3">Source</th>
+                      <th className="px-3 py-3">Medium</th>
+                      <th className="px-3 py-3">Term</th>
+                      <th className="px-3 py-3">Views</th>
+                      <th className="px-3 py-3">Registers</th>
+                      <th className="px-3 py-3">Demo</th>
+                      <th className="px-3 py-3">Analysis</th>
+                      <th className="px-5 py-3">Analysis rate</th>
+                    </tr></thead>
+                    <tbody>
+                      {summary.access.sources.map((row, index) => (
+                        <tr key={`${row.source}-${row.medium}-${row.term}-${index}`} className="border-b border-border last:border-none">
+                          <td className="px-5 py-3 font-medium text-ink">{row.source}</td>
+                          <td className="px-3 py-3 text-secondary">{row.medium}</td>
+                          <td className="px-3 py-3 text-secondary">{row.term}</td>
+                          <td className="px-3 py-3 text-secondary">{row.page_views}</td>
+                          <td className="px-3 py-3 text-secondary">{row.registers}</td>
+                          <td className="px-3 py-3 text-secondary">{row.demo_opens}</td>
+                          <td className="px-3 py-3 text-secondary">{row.analysis_started}</td>
+                          <td className="px-5 py-3 text-secondary">{row.conversion_rate == null ? "—" : `${Math.round(row.conversion_rate * 100)}%`}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            ) : null}
+
             <Card>
               <div className="border-b border-border px-5 py-4"><p className="text-base font-semibold text-ink">{T("growth.admin.growth")}</p></div>
               {summary.growth.availability === "unavailable" ? (

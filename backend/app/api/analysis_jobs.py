@@ -22,6 +22,8 @@ router = APIRouter(prefix="/api/projects", tags=["analysis_jobs"])
 class AnalysisJobCreate(BaseModel):
     analysis_direction: str = "overview"
     idempotency_key: str | None = None
+    context_confirmed: bool = False
+    reanalysis_requested: bool = False
 
 
 class AnalysisJobResponse(BaseModel):
@@ -179,7 +181,12 @@ async def create_analysis_job(
         )
 
     request_json = json.dumps(
-        {"analysis_direction": direction, "report_language": project.language or "zh"},
+        {
+            "analysis_direction": direction,
+            "report_language": project.language or "zh",
+            "context_confirmed": payload.context_confirmed,
+            "reanalysis_requested": payload.reanalysis_requested,
+        },
         ensure_ascii=False,
     )
     job = await analysis_job_service.insert_job(

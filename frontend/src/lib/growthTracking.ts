@@ -7,6 +7,7 @@ const GROWTH_SESSION_KEY = "lytio.growth.session";
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 
 export type GrowthEventName =
+  | "page_view"
   | "landing_view"
   | "register"
   | "login"
@@ -24,8 +25,10 @@ export type GrowthEventName =
 
 export interface GrowthAttribution {
   source: string | null;
+  medium: string | null;
   campaign: string | null;
   content: string | null;
+  term: string | null;
   referrer: string | null;
   landing_page: string;
   captured_at: string;
@@ -54,8 +57,10 @@ export function captureAttribution(search: string = window.location.search): Gro
   const current = safeUrl(window.location.href) || "/";
   const attribution: GrowthAttribution = {
     source: clean(params.get("utm_source")),
+    medium: clean(params.get("utm_medium")),
     campaign: clean(params.get("utm_campaign")),
     content: clean(params.get("utm_content")),
+    term: clean(params.get("utm_term")),
     referrer: safeUrl(params.get("referrer") || document.referrer),
     landing_page: current,
     captured_at: new Date().toISOString(),
@@ -124,8 +129,10 @@ export function trackGrowthEvent(
   const attributionPayload = attribution
     ? {
         source: attribution.source,
+        medium: attribution.medium,
         campaign: attribution.campaign,
         content: attribution.content,
+        term: attribution.term,
         referrer: attribution.referrer,
         landing_page: attribution.landing_page,
       }
@@ -140,7 +147,11 @@ export function trackGrowthEvent(
     project_id: options.projectId ?? null,
     is_test: isTestEnvironment(),
     occurred_at: new Date().toISOString(),
-    properties,
+    properties: {
+      ...properties,
+      medium: attribution?.medium ?? null,
+      term: attribution?.term ?? null,
+    },
   };
   try {
     const anonymousId = localStorage.getItem("lytio.growth.anonymous") || clientId("anon");

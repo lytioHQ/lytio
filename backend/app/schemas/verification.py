@@ -33,8 +33,11 @@ class VerificationCreate(BaseModel):
     # defaults None to "general_verification".
     purpose: str | None = Field(default=None, description="Optional focus area")
     saved_filename: str = Field(..., min_length=1, description="New uploaded workbook filename")
+    sheet_name: str | None = Field(default=None, description="Explicit selected sheet for verification")
     original_filename: str | None = None
     idempotency_key: str | None = None
+    context_confirmed: bool = False
+    reanalysis_requested: bool = False
 
 
 class VerificationJobResponse(BaseModel):

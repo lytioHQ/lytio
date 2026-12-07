@@ -12,6 +12,7 @@ interface Message {
 }
 
 interface Props {
+  projectId: number | null;
   lang: UILanguage;
   reportLang: ReportLanguage;
   t: (key: string, params?: Record<string, string | number>) => string;
@@ -28,6 +29,7 @@ interface Props {
 }
 
 export default function ChatPanel({
+  projectId,
   lang, reportLang, t, apiUrl,
   plugin, reportSummary, reportHighlights, reportWarnings,
   headers, columnTypes, rows, sheetName,
@@ -39,6 +41,17 @@ export default function ChatPanel({
   const [questions, setQuestions] = useState<string[]>(initialQuestions);
   const [showInput, setShowInput] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const previousProjectIdRef = useRef(projectId);
+
+  useEffect(() => {
+    if (previousProjectIdRef.current !== projectId) {
+      previousProjectIdRef.current = projectId;
+      setMessages([]);
+      setQuestions(initialQuestions);
+      setInput("");
+      setShowInput(false);
+    }
+  }, [projectId, initialQuestions]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -46,6 +59,13 @@ export default function ChatPanel({
 
   async function sendQuestion(text: string) {
     if (!text || sending) return;
+    if (!projectId) {
+      setMessages((prev) => [
+        ...prev,
+        { role: "assistant", content: t("chat.error") },
+      ]);
+      return;
+    }
 
     const userMsg: Message = { role: "user", content: text };
     setMessages((prev) => [...prev, userMsg]);
@@ -54,12 +74,13 @@ export default function ChatPanel({
     try {
       const effectiveReportLang = getReportLang(lang, reportLang);
       const token = typeof window !== "undefined" ? window.localStorage.getItem(TOKEN_KEY) : null;
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (token) headers.Authorization = "Bearer " + token;
+      const requestHeaders: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) requestHeaders.Authorization = "Bearer " + token;
       const r = await fetch(apiUrl + "/api/analysis/chat", {
         method: "POST",
-        headers,
+        headers: requestHeaders,
         body: JSON.stringify({
+          project_id: projectId,
           plugin,
           report_language: effectiveReportLang,
           report_summary: reportSummary,

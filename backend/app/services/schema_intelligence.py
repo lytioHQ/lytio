@@ -635,6 +635,7 @@ async def detect_schema_intelligent(
     use_agent: bool = True,
     user_id: int | None = None,
     db: AsyncSession | None = None,
+    guard_result: dict[str, Any] | None = None,
 ) -> SchemaDetection:
     """Run the full M2.14.5 Schema Intelligence Pipeline."""
     detection = detect_schema(headers, column_types, rows_sample=rows_sample, industry_hint=industry_hint)
@@ -644,7 +645,19 @@ async def detect_schema_intelligent(
     _apply_understanding_fields(detection, profile)
 
     agent_reviewed = False
-    if use_agent and _needs_agent_review(detection):
+    relevance_guard = guard_result
+    if relevance_guard is None:
+        from app.services.relevance_guard import evaluate_business_relevance
+
+        relevance_guard = evaluate_business_relevance(
+            {
+                "headers": headers,
+                "column_types": column_types or {},
+                "rows": rows_sample or [],
+            }
+        ).to_dict()
+    guard_passed = relevance_guard.get("status") == "PASSED"
+    if use_agent and guard_passed and _needs_agent_review(detection):
         agent = SchemaUnderstandingAgent()
         if agent.available:
             try:

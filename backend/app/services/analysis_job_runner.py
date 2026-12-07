@@ -16,6 +16,7 @@ import asyncio
 import json
 import os
 import time
+from typing import Any
 
 from app.core.database import async_session
 from app.core.logging_config import logger
@@ -40,6 +41,11 @@ from app.services import memory_service
 from app.services import memory_context as memory_context_service
 from app.services import analysis_result_quality
 from app.services.ai_spend import AiSpendDenied, AiSpendGuard, AiSpendReservation
+from app.services.relevance_guard import (
+    evaluate_business_relevance,
+    evaluate_context_continuity,
+    legacy_context_decision,
+)
 
 RUNNER_PROVIDER_TIMEOUT = float(os.getenv("ANALYSIS_JOB_PROVIDER_TIMEOUT", "180"))
 
@@ -184,6 +190,45 @@ def _provider_error_message(code: str) -> str:
     return "AI 服务暂时不可用，请稍后重试。"
 
 
+def _workbook_sha256(user_id: int, saved_filename: str) -> str:
+    import hashlib
+
+    from app.core.upload_storage import resolve_upload_path
+
+    return hashlib.sha256(resolve_upload_path(user_id, saved_filename).read_bytes()).hexdigest()
+
+
+def _run_guard_result(result_json: str | None) -> dict | None:
+    try:
+        data = json.loads(result_json or "{}")
+        guard = data.get("guard_result") if isinstance(data, dict) else None
+        return guard if isinstance(guard, dict) else None
+    except (json.JSONDecodeError, TypeError):
+        return None
+
+
+def _context_confirmation_bound(
+    *,
+    schema_mapping: Any,
+    dataset: dict[str, Any],
+    file_hash: str,
+) -> bool:
+    """Return true only for a server-saved confirmation matching file and sheet."""
+    if not isinstance(schema_mapping, dict):
+        return False
+    context_result = schema_mapping.get("context_result")
+    guard_profile = schema_mapping.get("guard_profile")
+    data_profile = guard_profile.get("data_profile") if isinstance(guard_profile, dict) else None
+    return (
+        isinstance(context_result, dict)
+        and context_result.get("confirmed") is True
+        and context_result.get("status") in {"REVIEW_REQUIRED", "NEW_CONTEXT_REQUIRED"}
+        and isinstance(data_profile, dict)
+        and data_profile.get("file_sha256") == file_hash
+        and data_profile.get("sheet_name") == dataset.get("sheet_name")
+    )
+
+
 async def run_analysis_job(job_id: int) -> None:
     """Execute one job with an outermost guard against stuck running jobs."""
     started_at = time.monotonic()
@@ -282,12 +327,54 @@ async def _execute_job(job_id: int, started_at: float) -> None:
         direction = job.analysis_direction
         report_language = project.language or "zh"
         schema_mapping = project.schema_mapping
+        project_guard = (
+            schema_mapping.get("guard_profile") if isinstance(schema_mapping, dict) else None
+        )
+        selected_sheet = (
+            project_guard.get("data_profile", {}).get("sheet_name")
+            if isinstance(project_guard, dict) else None
+        )
+        try:
+            full_request = json.loads(job.request_json or "{}")
+        except json.JSONDecodeError:
+            full_request = {}
+        reanalysis_requested = bool(full_request.get("reanalysis_requested"))
+        client_context_confirmed = bool(full_request.get("context_confirmed"))
+        prior_run = await analysis_run_service.latest_full_run(db, job.project_id)
 
     try:
-        dataset = extract_canonical_dataset(user_id, saved_filename)
+        dataset = extract_canonical_dataset(user_id, saved_filename, sheet_name=selected_sheet)
     except WorkbookAccessError as exc:
         await _fail(job_id, exc.code, _read_error_message(exc.code), started_at)
         return
+
+    file_hash = _workbook_sha256(user_id, saved_filename)
+    context_confirmation_bound = _context_confirmation_bound(
+        schema_mapping=schema_mapping,
+        dataset=dataset,
+        file_hash=file_hash,
+    )
+    relevance = evaluate_business_relevance(dataset, file_sha256=file_hash)
+    if relevance.status != "PASSED":
+        await _fail(job_id, "RELEVANCE_REVIEW_REQUIRED", "该 Excel 文件未能通过业务相关性检查。", started_at)
+        return
+    context = evaluate_context_continuity(
+        dataset,
+        prior_profile=(
+            project_guard.get("data_profile")
+            if isinstance(project_guard, dict) and prior_run is not None
+            else None
+        ),
+        file_sha256=file_hash,
+        reanalysis_requested=reanalysis_requested,
+    )
+    if context.status == "REJECTED" or (
+        context.status != "CONTINUOUS"
+        and not (client_context_confirmed and context_confirmation_bound)
+    ):
+        await _fail(job_id, "CONTEXT_REVIEW_REQUIRED", "新文件与当前项目上下文需要用户确认。", started_at)
+        return
+    await _set_stage(job_id, "RELEVANCE_GUARD_PASSED")
 
     await _set_stage(job_id, "UPLOAD_SUCCESS")
 
@@ -409,6 +496,8 @@ async def _execute_job(job_id: int, started_at: float) -> None:
         memory_context_meta=memory_context_meta,
     )
     data = json.loads(result_json)
+    data["guard_result"] = relevance.to_dict()
+    data["context_result"] = context.to_dict()
     data = analysis_result_quality.ensure_complete(
         data,
         computed_metrics=computed_metrics,
@@ -534,6 +623,17 @@ async def _run_focused_insight(job_id: int, started_at: float) -> None:
 
         user_id = job.user_id
         parent_id = parent.id
+        parent_guard = _run_guard_result(parent.result_json)
+        legacy_decision = legacy_context_decision(parent_guard)
+
+    if legacy_decision["status"] != "PASSED":
+        await _fail(
+            job_id,
+            legacy_decision["reason_codes"][0],
+            legacy_decision["reasons"][0],
+            started_at,
+        )
+        return
 
     engine = AnalysisEngine()
     engine.set_provider(DeepSeekProvider(timeout=RUNNER_PROVIDER_TIMEOUT, max_retries=0))
@@ -582,6 +682,13 @@ async def _run_focused_insight(job_id: int, started_at: float) -> None:
     result_json = focused_insight_service.focused_result_json(
         card, topic, parent_id, context
     )
+    try:
+        focused_data = json.loads(result_json)
+        focused_data["guard_result"] = parent_guard
+        focused_data["context_result"] = {"status": "CONTINUOUS", "evidence": {"parent_run_id": parent_id}}
+        result_json = json.dumps(focused_data, ensure_ascii=False)
+    except (json.JSONDecodeError, TypeError):
+        pass
     summary = card.get("finding") or card.get("title") or "Focused insight completed."
 
     async with async_session() as db:
@@ -677,12 +784,35 @@ async def _run_verification(job_id: int, started_at: float) -> None:
         parent_id = parent.id
         parent_result_json = parent.result_json
         project_schema_mapping = project.schema_mapping
+        context_confirmed = bool(request_data.get("context_confirmed"))
+        reanalysis_requested = bool(request_data.get("reanalysis_requested"))
 
     try:
-        dataset = extract_canonical_dataset(user_id, saved_filename)
+        dataset = extract_canonical_dataset(
+            user_id,
+            saved_filename,
+            sheet_name=str(request_data.get("sheet_name") or "") or None,
+        )
     except WorkbookAccessError as exc:
         await _fail(job_id, exc.code, _read_error_message(exc.code), started_at)
         return
+
+    file_hash = _workbook_sha256(user_id, saved_filename)
+    relevance = evaluate_business_relevance(dataset, file_sha256=file_hash)
+    if relevance.status != "PASSED":
+        await _fail(job_id, "RELEVANCE_REVIEW_REQUIRED", "验证数据未能通过业务相关性检查。", started_at)
+        return
+    parent_guard = _run_guard_result(parent_result_json)
+    context = evaluate_context_continuity(
+        dataset,
+        prior_profile=parent_guard.get("data_profile") if isinstance(parent_guard, dict) else None,
+        file_sha256=file_hash,
+        reanalysis_requested=reanalysis_requested,
+    )
+    if context.status != "CONTINUOUS" and not context_confirmed:
+        await _fail(job_id, "CONTEXT_REVIEW_REQUIRED", "验证数据与历史分析上下文需要用户确认。", started_at)
+        return
+    await _set_stage(job_id, "RELEVANCE_GUARD_PASSED")
 
     await _set_stage(job_id, "UPLOAD_SUCCESS")
 
@@ -800,6 +930,8 @@ async def _run_verification(job_id: int, started_at: float) -> None:
     try:
         comparison_obj = json.loads(comparison_json)
         comparison_obj["schema_meta"] = derive_schema_meta(schema_mapping)
+        comparison_obj["guard_result"] = relevance.to_dict()
+        comparison_obj["context_result"] = context.to_dict()
         comparison_json = json.dumps(comparison_obj, ensure_ascii=False)
     except Exception:
         pass

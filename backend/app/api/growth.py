@@ -1,9 +1,12 @@
-from fastapi import APIRouter, Depends, Header, HTTPException
+import os
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.schemas.growth import GrowthEventCreate
 from app.services import auth_service, feature_flags, growth_event_service
+from app.services.site_access_service import attach_access_properties
 
 router = APIRouter(prefix="/api/growth", tags=["growth"])
 
@@ -27,6 +30,7 @@ async def optional_user_id(
 @router.post("/events", status_code=202)
 async def create_event(
     data: GrowthEventCreate,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     current_user_id: int | None = Depends(optional_user_id),
 ):
@@ -36,10 +40,18 @@ async def create_event(
         # Identity is authoritative only when it comes from a verified token.
         # A client-supplied user_id must never claim another account, and
         # anonymous callers stay anonymous rather than inheriting body data.
+        properties = data.properties
+        if data.event_name == "page_view":
+            properties = attach_access_properties(
+                properties,
+                request,
+                os.environ.get("ACCESS_ANALYTICS_IP_HASH_SECRET", ""),
+            )
         payload = growth_event_service.sanitize_event_payload(
             {
                 **data.model_dump(mode="json"),
                 "user_id": current_user_id,
+                "properties": properties,
             }
         )
         event, created = await growth_event_service.record_event(db, payload)

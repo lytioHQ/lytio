@@ -25,6 +25,7 @@ import { AuthProvider } from "@/lib/AuthContext";
 import FeedbackWidget from "@/components/FeedbackWidget";
 import ErrorMonitor from "@/components/ErrorMonitor";
 import HtmlLangSync from "@/components/HtmlLangSync";
+import PageViewTracker from "@/components/analytics/PageViewTracker";
 import { isUILanguage, UI_LANG_DETECT_COOKIE } from "@/lib/i18n";
 import { InitialUiLangProvider } from "@/lib/InitialUiLangContext";
 
@@ -43,6 +44,7 @@ export default async function RootLayout({
         <InitialUiLangProvider initialUiLang={htmlLang}>
           <AuthProvider>
             {children}
+            <PageViewTracker />
             <FeedbackWidget />
             <ErrorMonitor />
             <HtmlLangSync />
