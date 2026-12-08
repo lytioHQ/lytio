@@ -1,10 +1,12 @@
 import json
+import math
 import re
 import time
+from typing import Annotated, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
@@ -24,6 +26,23 @@ from app.services.workbook_service import WorkbookAccessError, extract_canonical
 
 
 router = APIRouter(prefix="/api/analysis", tags=["analysis"])
+
+CHAT_REPORT_SUMMARY_MAX_CHARS = 4_000
+CHAT_LIST_ITEM_MAX_CHARS = 250
+CHAT_LIST_MAX_ITEMS = 10
+CHAT_HISTORY_ITEM_MAX_CHARS = 800
+CHAT_QUESTION_MAX_CHARS = 1_000
+CHAT_TOTAL_INPUT_MAX_CHARS = 16_000
+# DeepSeek's current chat model is treated as a 64K-context model. Keep a
+# deliberate margin below the provider boundary and reserve the configured
+# output allowance from the same context window.
+CHAT_MODEL_CONTEXT_TOKENS = 64_000
+CHAT_OUTPUT_RESERVED_TOKENS = 2_048
+CHAT_INPUT_TOKEN_BUDGET = CHAT_MODEL_CONTEXT_TOKENS - CHAT_OUTPUT_RESERVED_TOKENS
+
+
+class ChatPromptBudgetExceeded(RuntimeError):
+    pass
 
 if not engine.has_provider:
     engine.set_provider(DeepSeekProvider())
@@ -46,25 +65,42 @@ class AnalysisPayload(BaseModel):
 
 
 class ChatMessage(BaseModel):
-    role: str
-    content: str
+    role: Literal["user", "assistant"]
+    content: str = Field(..., max_length=CHAT_HISTORY_ITEM_MAX_CHARS)
 
 
 class ChatPayload(BaseModel):
     plugin: str = "sales"
     report_language: str = "zh"
-    report_summary: str = ""
-    report_highlights: list[str] = []
-    report_warnings: list[str] = []
+    report_summary: str = Field(default="", max_length=CHAT_REPORT_SUMMARY_MAX_CHARS)
+    report_highlights: list[Annotated[str, StringConstraints(max_length=CHAT_LIST_ITEM_MAX_CHARS)]] = Field(
+        default_factory=list, max_length=CHAT_LIST_MAX_ITEMS
+    )
+    report_warnings: list[Annotated[str, StringConstraints(max_length=CHAT_LIST_ITEM_MAX_CHARS)]] = Field(
+        default_factory=list, max_length=CHAT_LIST_MAX_ITEMS
+    )
     headers: list[str] = []
     column_types: dict[str, str] = {}
     rows: list[list] = []
     sheet_name: str = "Sheet1"
-    question: str
-    history: list[ChatMessage] = []
+    question: str = Field(..., max_length=CHAT_QUESTION_MAX_CHARS)
+    history: list[ChatMessage] = Field(default_factory=list, max_length=CHAT_LIST_MAX_ITEMS)
     project_id: int | None = None
     saved_filename: str | None = None
     relevance_confirmed: bool = False
+
+    @model_validator(mode="after")
+    def validate_total_input_size(self) -> "ChatPayload":
+        total_chars = (
+            len(self.report_summary)
+            + sum(len(item) for item in self.report_highlights)
+            + sum(len(item) for item in self.report_warnings)
+            + sum(len(item.content) for item in self.history)
+            + len(self.question)
+        )
+        if total_chars > CHAT_TOTAL_INPUT_MAX_CHARS:
+            raise ValueError("total chat input exceeds the configured length limit")
+        return self
 
 
 def _detect_multi_language(headers: list[str]) -> bool:
@@ -94,6 +130,43 @@ def _get_provider() -> DeepSeekProvider:
 
 def _provider_model() -> str:
     return _get_provider()._model
+
+
+def _estimate_text_tokens(text: str) -> int:
+    """Conservative estimate without requiring a provider tokenizer.
+
+    ASCII normally tokenizes below one token/character; CJK commonly costs
+    about one token/character. Counting (UTF-8 bytes + 3 * characters) / 4
+    overestimates ASCII and closely covers CJK, leaving safety margin.
+    """
+    if not text:
+        return 0
+    encoded_length = len(text.encode("utf-8"))
+    return max(1, math.ceil((encoded_length + 3 * len(text)) / 4))
+
+
+def _estimate_chat_prompt_tokens(messages: list[dict[str, str]]) -> int:
+    return sum(
+        _estimate_text_tokens(message.get("role", "")) +
+        _estimate_text_tokens(message.get("content", "")) +
+        4
+        for message in messages
+    )
+
+
+def _assert_chat_prompt_budget(
+    messages: list[dict[str, str]],
+    *,
+    model_context_tokens: int = CHAT_MODEL_CONTEXT_TOKENS,
+    output_reserved_tokens: int = CHAT_OUTPUT_RESERVED_TOKENS,
+) -> int:
+    estimated_input_tokens = _estimate_chat_prompt_tokens(messages)
+    if estimated_input_tokens + output_reserved_tokens > model_context_tokens:
+        raise ChatPromptBudgetExceeded(
+            f"estimated prompt tokens {estimated_input_tokens} plus reserved output "
+            f"{output_reserved_tokens} exceed model context {model_context_tokens}"
+        )
+    return estimated_input_tokens
 
 
 async def _load_bound_dataset(
@@ -354,6 +427,17 @@ async def chat_followup(
     for msg in payload.history:
         messages.append({"role": msg.role, "content": msg.content})
     messages.append({"role": "user", "content": payload.question})
+
+    try:
+        _assert_chat_prompt_budget(messages)
+    except ChatPromptBudgetExceeded as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "CHAT_PROMPT_BUDGET_EXCEEDED",
+                "message": "Chat prompt exceeds the model context budget.",
+            },
+        ) from exc
 
     api_key = provider._api_key
     base_url = provider._base_url
