@@ -151,6 +151,11 @@ def test_record_event_is_idempotent():
 
     class Existing:
         client_event_id = "evt_repeat_001"
+        event_name = "register"
+        user_id = None
+        project_id = None
+        is_test = False
+        properties = {"locale": "zh"}
 
     class Session:
         def __init__(self):

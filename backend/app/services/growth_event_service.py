@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import parse_qs, urljoin, urlparse
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -160,6 +161,22 @@ def sanitize_event_payload(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _business_event_identity(value: Any) -> tuple[Any, ...]:
+    def field(name: str) -> Any:
+        if isinstance(value, dict):
+            return value.get(name)
+        return getattr(value, name, None)
+
+    properties = field("properties") or {}
+    return (
+        field("event_name"),
+        field("user_id"),
+        field("project_id"),
+        properties.get("action_id") if isinstance(properties, dict) else None,
+        bool(field("is_test")),
+    )
+
+
 async def record_event(
     db: AsyncSession,
     payload: dict[str, Any],
@@ -176,10 +193,29 @@ async def record_event(
     )
     found = existing.scalar_one_or_none()
     if found:
+        if _business_event_identity(found) != _business_event_identity(payload):
+            raise ValueError("client_event_id ownership conflict")
         return found, False
 
     event = GrowthEvent(**payload)
     db.add(event)
-    if commit:
-        await db.commit()
-    return event, True
+    try:
+        if commit:
+            await db.commit()
+        return event, True
+    except IntegrityError as exc:
+        if not commit:
+            # Transactional callers roll back and retry. The unique constraint
+            # turns the lost race into a normal re-delivery instead of a
+            # speculative success.
+            raise
+        await db.rollback()
+        retry_result = await db.execute(
+            select(GrowthEvent).where(
+                GrowthEvent.client_event_id == payload["client_event_id"]
+            )
+        )
+        retry_found = retry_result.scalar_one_or_none()
+        if retry_found and _business_event_identity(retry_found) == _business_event_identity(payload):
+            return retry_found, False
+        raise ValueError("client_event_id ownership conflict") from exc

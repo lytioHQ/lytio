@@ -67,10 +67,13 @@ def outbox(event_id: str, action_id: int = 42):
     )
 
 
-def test_enqueue_action_created_events_uses_stable_durable_ids():
+def test_enqueue_action_created_events_uses_unpredictable_delivery_ids():
     db = FakeSession()
     asyncio.run(action_item_service.enqueue_action_created_events([action(11), action(12)], 7, session=db))
-    assert [item.event_id for item in db.added] == ["action-created-11", "action-created-12"]
+    assert len({item.event_id for item in db.added}) == 2
+    assert all(item.event_id.startswith("action-created-") for item in db.added)
+    assert all(item.event_id != f"action-created-{item.action_id}" for item in db.added)
+    assert all(item.payload["client_event_id"] == item.event_id for item in db.added)
     assert all(isinstance(item, ActionEventOutbox) for item in db.added)
     assert all(item.status == "pending" for item in db.added)
     assert all(item.user_id == 7 for item in db.added)

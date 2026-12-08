@@ -17,6 +17,7 @@ import difflib
 import json
 import re
 import asyncio
+import uuid
 from contextlib import AbstractAsyncContextManager
 from datetime import datetime, timedelta, timezone
 from typing import Callable
@@ -67,14 +68,18 @@ async def enqueue_action_created_events(
     if not is_enabled("growth_events_enabled"):
         return
     for action in created:
+        # Action IDs are externally predictable. Use a random delivery key and
+        # keep the Action binding in dedicated columns/payload for ownership
+        # checks in record_event.
+        delivery_key = uuid.uuid4().hex
         session.add(
             ActionEventOutbox(
-                event_id=f"action-created-{action.id}",
+                event_id=f"action-created-{delivery_key}",
                 action_id=action.id,
                 project_id=action.project_id,
                 user_id=user_id,
                 payload={
-                    "client_event_id": f"action-created-{action.id}",
+                    "client_event_id": f"action-created-{delivery_key}",
                     "event_name": "action_created",
                     "source": "backend",
                     "session_id": None,
