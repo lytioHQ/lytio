@@ -213,7 +213,14 @@ async def create_execution(
     return record
 
 
-async def list_executions(db: AsyncSession, action_id: int) -> list[ActionExecution]:
+async def list_executions(
+    db: AsyncSession,
+    project_id: int,
+    user_id: int,
+    action_id: int,
+) -> list[ActionExecution] | None:
+    if await _get_action(db, project_id, user_id, action_id) is None:
+        return None
     result = await db.execute(
         select(ActionExecution)
         .where(ActionExecution.action_id == action_id)
@@ -338,7 +345,14 @@ async def list_observations_for_run(
     return list(result.scalars().all())
 
 
-async def list_observations(db: AsyncSession, action_id: int) -> list[ActionObservation]:
+async def list_observations(
+    db: AsyncSession,
+    project_id: int,
+    user_id: int,
+    action_id: int,
+) -> list[ActionObservation] | None:
+    if await _get_action(db, project_id, user_id, action_id) is None:
+        return None
     result = await db.execute(
         select(ActionObservation)
         .where(ActionObservation.action_id == action_id)
