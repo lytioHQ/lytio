@@ -2,7 +2,7 @@
  * M2.14.4 P0: extreme metric display tests.
  * Run: npx tsc --outDir .tmp-tests src/lib/formatNumber.ts tests/formatNumber.test.ts && node .tmp-tests/tests/formatNumber.test.js
  */
-import { formatCurrencyCNFull, formatNumberFull, metricValueClasses } from "../src/lib/formatNumber";
+import { formatCurrencyCNFull, formatCurrencyFull, formatNumberFull, metricValueClasses } from "../src/lib/formatNumber";
 
 function assert(cond: boolean, msg: string) {
   if (!cond) throw new Error(msg);
@@ -40,3 +40,13 @@ const missing = formatCurrencyCNFull(null);
 assert(missing.display === "—" && missing.full === "—", "missing must stay —");
 
 console.log("METRIC DISPLAY TESTS PASSED");
+
+// Demo currency presentation: explicit locale/currency pairs.
+assert(formatCurrencyFull(910000, "zh", "CNY").display.includes("¥"), "zh demo must use CNY symbol");
+assert(!formatCurrencyFull(910000, "zh", "USD").display.includes("USD"), "zh demo must not show USD");
+assert(formatCurrencyFull(910000, "en", "USD").display.includes("USD"), "en demo must use USD");
+assert(formatCurrencyFull(9500, "en", "USD").full.includes("USD"), "en demo tooltip must use USD");
+assert(formatCurrencyFull(9500, "ja", "JPY").display.includes("JPY"), "ja demo must use JPY");
+assert(formatCurrencyFull(9500, "de", "EUR").display.includes("EUR"), "de demo must use EUR");
+
+console.log("DEMO CURRENCY TESTS PASSED");

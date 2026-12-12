@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { TOKEN_KEY } from "@/lib/apiFetch";
-import { UILanguage, ReportLanguage, SUPPORTED_REPORT_LANGS, getReportLang, resolveInitialUiLang, persistUiLang } from "@/lib/i18n";
+import { trackGrowthEvent } from "@/lib/growthTracking";
+import { UILanguage, ReportLanguage, SUPPORTED_REPORT_LANGS, getReportLang, persistUiLang } from "@/lib/i18n";
+import { useInitialUiLang } from "@/lib/InitialUiLangContext";
 
 interface UploadResult { original_filename: string; saved_filename: string; file_size: number; status: string; }
 interface DataRow { row_index: number; values: (string | number | boolean | null)[]; }
@@ -51,6 +53,7 @@ function authHeaders(): Record<string, string> {
 
 export function useAnalysisPipeline(options?: PipelineOptions) {
   const { projectId, analysisDirection, onComplete } = options || {};
+  const [pipelineProjectId, setPipelineProjectId] = useState(projectId);
   const [status, setStatus] = useState<"loading" | "running" | "offline">("loading");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -71,7 +74,8 @@ export function useAnalysisPipeline(options?: PipelineOptions) {
   const [extractData, setExtractData] = useState<ExtractResult | null>(null);
   const [semanticData, setSemanticData] = useState<SemanticResult | null>(null);
   const [activeIndustry, setActiveIndustry] = useState("sales");
-  const [uiLang, setUiLang] = useState<UILanguage>(() => resolveInitialUiLang());
+  const initialUiLang = useInitialUiLang();
+  const [uiLang, setUiLang] = useState<UILanguage>(initialUiLang);
   const [reportLang, setReportLang] = useState<ReportLanguage>(() =>
     loadSetting<ReportLanguage>("excelpilot_report_lang", "follow", (v) => v === "follow" || (SUPPORTED_REPORT_LANGS as readonly string[]).includes(v) ? (v as ReportLanguage) : null)
   );
@@ -97,6 +101,15 @@ export function useAnalysisPipeline(options?: PipelineOptions) {
     setSaved(false);
   }
 
+  // Clear project-scoped state during render, before any handler can submit
+  // the previous project's context to the next project.
+  if (pipelineProjectId !== projectId) {
+    setPipelineProjectId(projectId);
+    reset();
+  }
+
+  const projectContextCurrent = pipelineProjectId === projectId;
+
   async function handleUpload() {
     if (!file) return;
     setUploading(true); setFailed(false); reset();
@@ -107,6 +120,11 @@ export function useAnalysisPipeline(options?: PipelineOptions) {
       const j = await r.json();
       if (!r.ok) { setError(j.detail || "Upload failed"); setFailed(true); return; }
       setUploadResult(j); setFile(null);
+      trackGrowthEvent(
+        "workbook_uploaded",
+        { file_size: j.file_size || 0 },
+        { projectId, eventId: `workbook-uploaded-${j.saved_filename}` },
+      );
       if (fileInputRef.current) fileInputRef.current.value = "";
       await runPipeline(j.saved_filename);
     } catch { setError("Upload failed."); setFailed(true); }
@@ -157,10 +175,11 @@ export function useAnalysisPipeline(options?: PipelineOptions) {
     setAnalyzing(true); setError(null); setFailed(false);
     setStage("thinking");
     try {
+      trackGrowthEvent("analysis_started", { direction: analysisDirection || "overview" }, { projectId });
       const r = await fetch(apiUrl + "/api/analysis/sales", {
         method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({
-          saved_filename: uploadResult.saved_filename, sheet_name: sheet.sheet,
+          saved_filename: projectId ? "" : uploadResult.saved_filename, sheet_name: sheet.sheet,
           headers: xs.headers, column_types: columnTypes,
           rows: xs.rows.map((row: DataRow) => row.values),
           plugin: "sales", report_language: effectiveReportLang, ui_language: uiLang,
@@ -219,8 +238,10 @@ export function useAnalysisPipeline(options?: PipelineOptions) {
         setSaved(true);
         onComplete?.(j);
       }
+      trackGrowthEvent("analysis_result_viewed", { direction: analysisDirection || "overview" }, { projectId });
       setStage("done");
     } catch (e: unknown) {
+      trackGrowthEvent("analysis_failed", { direction: analysisDirection || "overview" }, { projectId });
       setError(e instanceof Error ? e.message : "Analysis not complete");
       setFailed(true);
     } finally { setAnalyzing(false); }
@@ -230,13 +251,26 @@ export function useAnalysisPipeline(options?: PipelineOptions) {
 
   return {
     status, fileInputRef, file, setFile, uploading, processing, analyzing,
-    uploadResult, error, validated, analysis, chatContext, initialQuestions,
-    extractData, semanticData, activeIndustry, setActiveIndustry,
+    pipelineProjectId,
+    uploadResult: projectContextCurrent ? uploadResult : null,
+    error,
+    validated: projectContextCurrent ? validated : null,
+    analysis: projectContextCurrent ? analysis : null,
+    chatContext: projectContextCurrent ? chatContext : null,
+    initialQuestions: projectContextCurrent ? initialQuestions : [],
+    extractData: projectContextCurrent ? extractData : null,
+    semanticData: projectContextCurrent ? semanticData : null,
+    activeIndustry, setActiveIndustry,
     uiLang, setUiLang: handleUiLangChange,
     reportLang, setReportLang: handleReportLangChange,
     apiUrl, ready,
-    resultData, isLegacy, handleUpload, handleAnalyze,
-    runSavedFile, saved,
-    stage, failed,
+    projectId,
+    resultData: projectContextCurrent ? resultData : null,
+    isLegacy: projectContextCurrent ? isLegacy : false,
+    handleUpload, handleAnalyze,
+    runSavedFile,
+    saved: projectContextCurrent ? saved : false,
+    stage: projectContextCurrent ? stage : "idle",
+    failed: projectContextCurrent ? failed : false,
   };
 }

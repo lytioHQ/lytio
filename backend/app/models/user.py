@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import Column, Integer, String, DateTime, func
+from sqlalchemy import Boolean, Column, Integer, String, DateTime, func
 from app.core.database import Base
 
 
@@ -11,6 +11,7 @@ class User(Base):
     email = Column(String(255), unique=True, nullable=False, index=True)
     hashed_password = Column(String(255), nullable=False)
     plan = Column(String(20), nullable=False, default="trial")
+    is_admin = Column(Boolean, nullable=False, default=False, index=True)
     trial_started_at = Column(DateTime(timezone=True), server_default=func.now())
     trial_ends_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

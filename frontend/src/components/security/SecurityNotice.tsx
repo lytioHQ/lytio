@@ -38,7 +38,7 @@ export default function SecurityNotice({ lang }: { lang: UILanguage }) {
   if (!visible) return null;
 
   return (
-    <div className="rounded-card border border-success/20 bg-success/5 p-6">
+    <div className="editorial-card p-6">
       <div className="flex items-start gap-3">
         <span className="mt-0.5 text-lg" aria-hidden>&#x1f512;</span>
         <div className="flex-1">

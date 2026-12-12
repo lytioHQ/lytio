@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { TOKEN_KEY, apiFetch } from "@/lib/apiFetch";
+import { trackGrowthEvent } from "@/lib/growthTracking";
 import { useAuth } from "@/lib/AuthContext";
 import { localeForLang, t, UILanguage } from "@/lib/i18n";
 import { useUiLang } from "@/lib/useUiLang";
@@ -70,6 +71,11 @@ export default function ProjectDashboard() {
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [pendingUpload, setPendingUpload] = useState<{ original_filename: string; saved_filename: string } | null>(null);
+  const [sheetOptions, setSheetOptions] = useState<Array<{ name: string; row_count?: number; business_types?: string[] }>>([]);
+  const [selectedSheet, setSelectedSheet] = useState("");
+  const [replaceError, setReplaceError] = useState<string | null>(null);
+  const [contextPending, setContextPending] = useState(false);
   const [timeline, setTimeline] = useState<TimelineItem[]>([]);
   const [schemaMapping, setSchemaMapping] = useState<SchemaMapping | null>(null);
   const schemaSummary = schemaMapping?.schema_understanding ?? null;
@@ -121,14 +127,79 @@ export default function ProjectDashboard() {
       const r = await apiFetch(API + "/api/upload", { method: "POST", headers: { Authorization: "Bearer " + token }, body: fd });
       if (!r.ok) throw new Error("Upload failed");
       const up = await r.json();
-      await apiFetch(API + "/api/projects/" + id + "/file", {
+      const linked = await apiFetch(API + "/api/projects/" + id + "/file", {
         method: "PATCH",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
         body: JSON.stringify({ original_filename: up.original_filename, saved_filename: up.saved_filename }),
       });
+      if (!linked.ok) {
+        const payload = await linked.json().catch(() => null);
+        const detail = payload?.detail;
+        const options = detail?.guard_result?.sheet_options;
+        if (Array.isArray(options) && options.length) {
+          setPendingUpload({ original_filename: up.original_filename, saved_filename: up.saved_filename });
+          setSheetOptions(options);
+          setSelectedSheet(options[0]?.name || "");
+          setReplaceError("请选择包含业务数据的 Sheet 后继续。");
+          return;
+        }
+        if (detail?.context_result?.status && detail.context_result.status !== "CONTINUOUS" && !options?.length) {
+          setContextPending(true);
+        }
+        setReplaceError(detail?.context_result?.reasons?.[0] || detail?.guard_result?.reasons?.[0] || "文件未通过业务相关性检查。");
+        return;
+      }
+      trackGrowthEvent(
+        "workbook_uploaded",
+        {},
+        { projectId: Number(id), eventId: `workbook-uploaded-${up.saved_filename}` },
+      );
       setProject((p) => p ? { ...p, original_filename: up.original_filename, saved_filename: up.saved_filename, status: "ready" } : p);
-    } catch { /* ignore */ }
+      setPendingUpload(null);
+      setSheetOptions([]);
+      setSelectedSheet("");
+      setContextPending(false);
+      setReplaceError(null);
+    } catch {
+      setReplaceError("上传失败，请重试。");
+    }
     finally { setUploading(false); }
+  }
+
+  async function confirmSelectedSheet(contextConfirmed = false) {
+    if (!pendingUpload || !selectedSheet || !token) return;
+    setUploading(true);
+    setReplaceError(null);
+    try {
+      const response = await apiFetch(`${API}/api/projects/${id}/file`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          original_filename: pendingUpload.original_filename,
+          saved_filename: pendingUpload.saved_filename,
+          sheet_name: selectedSheet,
+          context_confirmed: contextConfirmed,
+        }),
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        const detail = payload?.detail;
+        setReplaceError(detail?.context_result?.reasons?.[0] || detail?.guard_result?.reasons?.[0] || "所选 Sheet 未通过业务相关性检查。");
+        return;
+      }
+      trackGrowthEvent(
+        "workbook_uploaded",
+        {},
+        { projectId: Number(id), eventId: `workbook-uploaded-${pendingUpload.saved_filename}` },
+      );
+      setProject((p) => p ? { ...p, original_filename: pendingUpload.original_filename, saved_filename: pendingUpload.saved_filename, status: "ready" } : p);
+      setPendingUpload(null);
+      setSheetOptions([]);
+      setSelectedSheet("");
+      setContextPending(false);
+    } finally {
+      setUploading(false);
+    }
   }
 
   if (authLoading || loading) {
@@ -462,6 +533,41 @@ export default function ProjectDashboard() {
         </Card>
 
         {/* Dataset */}
+        {sheetOptions.length > 0 && (
+          <Card>
+            <h2 className="text-h3 text-ink">选择业务 Sheet</h2>
+            <p className="mt-1 text-sm text-secondary">当前工作簿的默认 Sheet 未通过相关性检查。请选择要分析的业务 Sheet。</p>
+            <div className="mt-4">
+              <select
+                value={selectedSheet}
+                onChange={(event) => setSelectedSheet(event.target.value)}
+                className="w-full rounded-control border border-border bg-surface px-3 py-2.5 text-sm text-ink"
+              >
+                {sheetOptions.map((sheet) => (
+                  <option key={sheet.name} value={sheet.name}>
+                    {sheet.name}{typeof sheet.row_count === "number" ? ` (${sheet.row_count})` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {replaceError && <p className="mt-3 text-sm text-danger">{replaceError}</p>}
+            <div className="mt-4 flex flex-wrap justify-end gap-3">
+              <button type="button" onClick={() => { setPendingUpload(null); setSheetOptions([]); setSelectedSheet(""); }} className={BACK_LINK}>取消</button>
+              <Button onClick={() => confirmSelectedSheet(false)} disabled={uploading || !selectedSheet}>用所选 Sheet 继续</Button>
+                <Button variant="secondary" onClick={() => confirmSelectedSheet(true)} disabled={uploading || (!selectedSheet && !contextPending)}>确认新上下文</Button>
+            </div>
+          </Card>
+        )}
+        {!sheetOptions.length && replaceError && (
+          <Card className="border-danger/30">
+            <p className="text-sm font-medium text-danger">{replaceError}</p>
+            {contextPending && (
+              <div className="mt-4 flex justify-end">
+                <Button variant="secondary" onClick={() => confirmSelectedSheet(true)} disabled={uploading}>确认新上下文</Button>
+              </div>
+            )}
+          </Card>
+        )}
         <Card id="dataset">
           <h2 className="text-h3 text-ink">{T("proj.dataset")}</h2>
           {hasFile ? (

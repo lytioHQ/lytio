@@ -226,8 +226,9 @@ class DeepSeekProvider(BaseAIProvider):
             "provider": self.name,
             "model": raw.get("model", self._model),
             "latency_ms": latency_ms,
-            "prompt_tokens": usage.get("prompt_tokens", 0),
-            "completion_tokens": usage.get("completion_tokens", 0),
+            "prompt_tokens": usage.get("prompt_tokens"),
+            "completion_tokens": usage.get("completion_tokens"),
+            "total_tokens": usage.get("total_tokens"),
         }
 
         if not content or not content.strip():

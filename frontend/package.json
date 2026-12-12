@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "demo:check": "node scripts/demo-check.mjs"
+    "demo:check": "node scripts/demo-check.mjs",
+    "demo:currency:check": "node scripts/demo-currency-check.mjs",
+    "i18n:routes:check": "node scripts/locale-routes-check.mjs"
   },
   "dependencies": {
     "next": "^15.2.0",

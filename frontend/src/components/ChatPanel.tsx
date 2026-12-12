@@ -12,6 +12,7 @@ interface Message {
 }
 
 interface Props {
+  projectId: number | null;
   lang: UILanguage;
   reportLang: ReportLanguage;
   t: (key: string, params?: Record<string, string | number>) => string;
@@ -28,6 +29,7 @@ interface Props {
 }
 
 export default function ChatPanel({
+  projectId,
   lang, reportLang, t, apiUrl,
   plugin, reportSummary, reportHighlights, reportWarnings,
   headers, columnTypes, rows, sheetName,
@@ -39,6 +41,17 @@ export default function ChatPanel({
   const [questions, setQuestions] = useState<string[]>(initialQuestions);
   const [showInput, setShowInput] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const previousProjectIdRef = useRef(projectId);
+
+  useEffect(() => {
+    if (previousProjectIdRef.current !== projectId) {
+      previousProjectIdRef.current = projectId;
+      setMessages([]);
+      setQuestions(initialQuestions);
+      setInput("");
+      setShowInput(false);
+    }
+  }, [projectId, initialQuestions]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -46,6 +59,13 @@ export default function ChatPanel({
 
   async function sendQuestion(text: string) {
     if (!text || sending) return;
+    if (!projectId) {
+      setMessages((prev) => [
+        ...prev,
+        { role: "assistant", content: t("chat.error") },
+      ]);
+      return;
+    }
 
     const userMsg: Message = { role: "user", content: text };
     setMessages((prev) => [...prev, userMsg]);
@@ -54,12 +74,13 @@ export default function ChatPanel({
     try {
       const effectiveReportLang = getReportLang(lang, reportLang);
       const token = typeof window !== "undefined" ? window.localStorage.getItem(TOKEN_KEY) : null;
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (token) headers.Authorization = "Bearer " + token;
+      const requestHeaders: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) requestHeaders.Authorization = "Bearer " + token;
       const r = await fetch(apiUrl + "/api/analysis/chat", {
         method: "POST",
-        headers,
+        headers: requestHeaders,
         body: JSON.stringify({
+          project_id: projectId,
           plugin,
           report_language: effectiveReportLang,
           report_summary: reportSummary,
@@ -119,7 +140,7 @@ export default function ChatPanel({
 
       {/* Chat history */}
       {hasMessages && (
-        <div className="overflow-hidden rounded-card border border-border bg-surface">
+        <div className="overflow-hidden rounded-[2px] border border-[#CFC4B4] bg-[#FFFDF9]">
           <div className="max-h-96 space-y-4 overflow-y-auto px-4 py-5 md:px-6">
             {messages.map((msg, i) => (
               <div
@@ -129,8 +150,8 @@ export default function ChatPanel({
                 <div
                   className={`max-w-[85%] rounded-control px-4 py-3 text-body leading-relaxed ${
                     msg.role === "user"
-                      ? "bg-accent text-white"
-                      : "border border-border bg-surface text-ink"
+                      ? "bg-[#17314A] text-[#FAF7EF]"
+                      : "border border-[#CFC4B4] bg-[#FFFDF9] text-[#12263D]"
                   }`}
                 >
                   <p className="whitespace-pre-line">{msg.content}</p>
@@ -139,7 +160,7 @@ export default function ChatPanel({
             ))}
             {sending && (
               <div className="flex justify-start">
-                <div className="rounded-control border border-border bg-surface px-4 py-3">
+                <div className="rounded-[2px] border border-[#CFC4B4] bg-[#FFFDF9] px-4 py-3">
                   <div className="flex items-center gap-2">
                     <div className="h-3 w-3 animate-spin rounded-full border-2 border-border border-t-accent" />
                     <span className="text-caption text-secondary">{t("chat.thinking")}</span>
@@ -153,7 +174,7 @@ export default function ChatPanel({
       )}
 
       {/* Free-text input — demoted, collapsible */}
-      <div className="border-t border-border pt-4">
+      <div className="border-t border-[#CFC4B4] pt-4">
         {!showInput && !hasMessages ? (
           <button
             onClick={() => setShowInput(true)}
@@ -170,9 +191,9 @@ export default function ChatPanel({
               onKeyDown={handleKeyDown}
               placeholder={t("chat.inputPlaceholder")}
               disabled={sending}
-              className="h-11 flex-1 rounded-control border border-border bg-canvas px-4 text-base text-ink placeholder:text-secondary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/40 disabled:opacity-50"
+              className="editorial-input h-11 flex-1 rounded-[2px] text-base placeholder:text-secondary disabled:opacity-50"
             />
-            <Button onClick={handleSend} disabled={!input.trim() || sending}>
+            <Button variant="editorial" onClick={handleSend} disabled={!input.trim() || sending}>
               {t("chat.send")}
             </Button>
           </div>

@@ -1,3 +1,5 @@
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,7 +19,17 @@ from app.services.schema_mapper import (
     upgrade_mapping,
 )
 from app.services.schema_intelligence import detect_schema_intelligent
-from app.services.workbook_service import extract_canonical_dataset
+from app.services.relevance_guard import (
+    file_sha256,
+    RelevanceGuardDenied,
+    evaluate_business_relevance,
+    evaluate_context_continuity,
+)
+from app.services.workbook_service import (
+    WorkbookAccessError,
+    extract_canonical_dataset,
+    inspect_workbook_profile,
+)
 from app.services.metric_engine import compute_metrics
 from app.services.health_score import compute_health_score
 
@@ -87,6 +99,10 @@ async def delete_project(
 class FileLinkPayload(BaseModel):
     original_filename: str
     saved_filename: str
+    sheet_name: str | None = None
+    relevance_confirmed: bool = False
+    context_confirmed: bool = False
+    reanalysis_requested: bool = False
 
 
 @router.patch("/{project_id}/file")
@@ -99,10 +115,71 @@ async def link_file(
     project = await project_service.get_project(db, project_id, user.id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+
+    try:
+        workbook_profile = inspect_workbook_profile(user.id, data.saved_filename)
+        dataset = extract_canonical_dataset(user.id, data.saved_filename, sheet_name=data.sheet_name)
+        file_path_hash = await asyncio.to_thread(_uploaded_file_sha256, user.id, data.saved_filename)
+    except WorkbookAccessError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    guard = evaluate_business_relevance(
+        dataset,
+        workbook_profile=workbook_profile,
+        file_sha256=file_path_hash,
+    )
+    if guard.status != "PASSED" and not data.relevance_confirmed:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "RELEVANCE_REVIEW_REQUIRED",
+                "guard_result": guard.to_dict(),
+            },
+        )
+
+    prior_guard = (project.schema_mapping or {}).get("guard_profile") if isinstance(project.schema_mapping, dict) else None
+    prior_profile = prior_guard.get("data_profile") if isinstance(prior_guard, dict) else None
+    context = evaluate_context_continuity(
+        dataset,
+        prior_profile=prior_profile,
+        file_sha256=file_path_hash,
+        reanalysis_requested=data.reanalysis_requested,
+    )
+    if context.status != "CONTINUOUS" and not data.context_confirmed:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "CONTEXT_REVIEW_REQUIRED",
+                "context_result": context.to_dict(),
+                "guard_result": guard.to_dict(),
+            },
+        )
+
     await project_service.set_project_file(db, project_id, user.id, data.original_filename, data.saved_filename)
     # Auto-detect and persist a canonical schema mapping (never blocks upload).
-    await project_service.ensure_schema_mapping(db, project_id, user.id)
+    await project_service.ensure_schema_mapping(
+        db,
+        project_id,
+        user.id,
+        sheet_name=data.sheet_name,
+    )
+    updated = await project_service.get_project(db, project_id, user.id)
+    if updated and isinstance(updated.schema_mapping, dict):
+        mapping = dict(updated.schema_mapping)
+        mapping["guard_profile"] = guard.to_dict()
+        mapping["context_result"] = {
+            **context.to_dict(),
+            "confirmed": data.context_confirmed,
+        }
+        await project_service.save_schema_mapping(db, project_id, user.id, mapping)
     return {"status": "ok"}
+
+
+def _uploaded_file_sha256(user_id: int, saved_filename: str) -> str:
+    from app.core.upload_storage import resolve_upload_path
+
+    path = resolve_upload_path(user_id, saved_filename)
+    return file_sha256(path.read_bytes())
 
 class StatusPayload(BaseModel):
     status: str
@@ -249,6 +326,7 @@ async def get_project_schema_mapping(
             mapping = (await detect_schema_intelligent(
                 dataset["headers"], dataset["column_types"], rows_sample=dataset["rows"][:200],
                 industry_hint=project.industry, source_file=project.saved_filename,
+                user_id=user.id, db=db,
             )).to_dict()
             persisted = False
         except Exception:
@@ -294,6 +372,7 @@ async def save_project_schema_mapping(
             base = project.schema_mapping or (await detect_schema_intelligent(
                 headers, dataset["column_types"], rows_sample=dataset["rows"][:200],
                 industry_hint=project.industry, source_file=project.saved_filename,
+                user_id=user.id, db=db,
             )).to_dict()
             actions = [a.model_dump() for a in payload.actions]
             mapping = apply_confirmation_actions(base, actions, headers, user_id=user.id)
@@ -332,6 +411,7 @@ async def get_project_metrics(
         mapping = project.schema_mapping or (await detect_schema_intelligent(
             dataset["headers"], dataset["column_types"], rows_sample=dataset["rows"][:200],
             industry_hint=project.industry, source_file=project.saved_filename,
+            user_id=user.id, db=db,
         )).to_dict()
         computed = compute_metrics(dataset, mapping)
     except Exception:

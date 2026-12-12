@@ -262,6 +262,8 @@ export default function BusinessMemoryCard({
     verificationPoints.length > 0 ? verificationPoints[verificationPoints.length - 1] : null;
   const trends = memory?.trend_deltas ?? null;
   const salesTrend = trends?.metric_trends?.find((m) => m.metric_name === "total_sales") ?? null;
+  const salesPreviousPair = currencyDisplayPair(salesTrend?.previous, lang, currency);
+  const salesPreviousDisplay = salesPreviousPair?.display ?? formatValue(salesTrend?.previous, lang);
   const salesTrendChangeRatio = salesTrend?.percent_delta == null ? null : isDemo ? Number(salesTrend.percent_delta) : Number(salesTrend.percent_delta) / 100;
   const healthTrend = trends?.health_trend ?? null;
   const actionTrend = trends?.action_trend ?? null;
@@ -342,7 +344,7 @@ export default function BusinessMemoryCard({
                     {salesTrend?.percent_delta != null
                       ? formatPercentSigned(salesTrendChangeRatio, 1, lang)
                       : "–"}
-                    {salesTrend?.previous != null ? ` · ${T("memory.prevValue")} ${formatValue(salesTrend.previous, lang)}` : ""}
+                    {salesTrend?.previous != null ? ` · ${T("memory.prevValue")} ${salesPreviousDisplay}` : ""}
                   </p>
                 </div>
                 <div className="rounded-control border border-border bg-canvas p-3">

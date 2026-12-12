@@ -1,27 +1,22 @@
 from datetime import datetime, timezone
 from pathlib import Path
-import uuid
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
+from app.core.upload_storage import (
+    ALLOWED_EXTENSIONS,
+    MAX_FILE_SIZE,
+    UploadStorageError,
+    save_upload,
+)
 from app.models.user import User
 from app.core.logging_config import logger
 from app.services import audit_service
 
 router = APIRouter(tags=["upload"])
-
-ALLOWED_EXTENSIONS = {".xlsx", ".xls"}
-MAX_FILE_SIZE = 20 * 1024 * 1024  # 20 MB
-UPLOAD_ROOT = Path("storage/uploads")
-
-
-def _user_dir(user_id: int) -> Path:
-    d = UPLOAD_ROOT / str(user_id)
-    d.mkdir(parents=True, exist_ok=True)
-    return d
 
 
 @router.post("/api/upload")
@@ -49,11 +44,10 @@ async def upload_file(
         )
 
     # Generate unique filename in user-scoped directory
-    unique_name = f"{uuid.uuid4()}{ext}"
-    file_path = _user_dir(user.id) / unique_name
-
-    # Save file
-    file_path.write_bytes(content)
+    try:
+        file_path, unique_name = save_upload(user.id, file.filename or "", content)
+    except UploadStorageError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
     # Audit log + structured logging
     await audit_service.log_event(db, user.id, "upload")

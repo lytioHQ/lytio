@@ -32,7 +32,7 @@ export default function ContinueAnalysisPanel({ lang, active, onSelect }: Props)
     : null;
 
   return (
-    <Card>
+    <Card variant="editorial">
       <div className="mb-1">
         <h3 className="text-h3 text-ink">{T("continue.title")}</h3>
         <p className="mt-0.5 text-sm text-secondary">{T("continue.subtitle")}</p>

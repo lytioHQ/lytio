@@ -49,7 +49,11 @@ async def save_schema_mapping(
 
 
 async def ensure_schema_mapping(
-    db: AsyncSession, project_id: int, user_id: int,
+    db: AsyncSession,
+    project_id: int,
+    user_id: int,
+    *,
+    sheet_name: str | None = None,
 ) -> dict | None:
     """Auto-detect and persist a mapping when a project has none yet.
     Never blocks upload or analysis on detection failures."""
@@ -61,10 +65,15 @@ async def ensure_schema_mapping(
     try:
         from app.services.schema_intelligence import detect_schema_intelligent
         from app.services.workbook_service import extract_canonical_dataset
-        dataset = extract_canonical_dataset(user_id, project.saved_filename)
+        dataset = extract_canonical_dataset(
+            user_id,
+            project.saved_filename,
+            sheet_name=sheet_name,
+        )
         detection = await detect_schema_intelligent(
             dataset["headers"], dataset["column_types"], rows_sample=dataset["rows"][:200],
             industry_hint=project.industry, source_file=project.saved_filename,
+            user_id=user_id, db=db,
         )
         mapping = detection.to_dict()
         project.schema_mapping = mapping
@@ -125,9 +134,9 @@ async def set_project_file(
 
 async def delete_project(db: AsyncSession, project_id: int, user_id: int) -> bool:
     """Permanently delete project and all related data (files, analysis runs)."""
-    from pathlib import Path
     from app.models.analysis_run import AnalysisRun
     from app.services import audit_service
+    from app.core.upload_storage import delete_upload
 
     project = await get_project(db, project_id, user_id)
     if not project:
@@ -139,9 +148,8 @@ async def delete_project(db: AsyncSession, project_id: int, user_id: int) -> boo
 
     # Delete uploaded file
     if project.saved_filename:
-        file_path = Path("storage/uploads") / str(user_id) / project.saved_filename
         try:
-            file_path.unlink(missing_ok=True)
+            delete_upload(user.id, project.saved_filename, project=project)
         except Exception:
             pass
 

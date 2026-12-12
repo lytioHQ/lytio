@@ -56,7 +56,7 @@ export default function RecommendedActionCards({ lang, recs, summary }: Props) {
   let actions = recs.length > 0 ? recs : fallbackFromSummary(summary);
   if (actions.length === 0) {
     return (
-      <Card>
+      <Card variant="editorial">
         <h3 className="text-h3 text-ink">{T("actions.title")}</h3>
         <p className="mt-2 text-sm text-secondary">{T("actions.empty")}</p>
       </Card>
@@ -74,7 +74,7 @@ export default function RecommendedActionCards({ lang, recs, summary }: Props) {
   );
 
   return (
-    <Card>
+    <Card variant="editorial">
       <h3 className="mb-4 text-h3 text-ink">{T("actions.title")}</h3>
 
       {groups.map(([priority, items]) => {

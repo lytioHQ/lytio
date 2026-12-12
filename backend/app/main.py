@@ -2,6 +2,7 @@ from dotenv import load_dotenv
 load_dotenv(override=True)
 
 import os
+import asyncio
 from contextlib import asynccontextmanager
 from app.core.database import async_session, init_db, engine
 import app.models.project  # noqa: F401
@@ -9,7 +10,13 @@ import app.models.analysis_run  # noqa: F401  ensure table creation
 import app.models.audit_log  # noqa: F401  ensure table creation
 import app.models.analysis_job  # noqa: F401  ensure table creation
 import app.models.action_item  # noqa: F401  ensure table creation
+import app.models.action_event_outbox  # noqa: F401  ensure table creation
+import app.models.ai_usage_event  # noqa: F401  ensure table creation
 import app.models.business_memory  # noqa: F401  ensure table creation
+import app.models.growth_event  # noqa: F401  ensure table creation
+import app.models.feedback  # noqa: F401  ensure table creation
+import app.models.error_report  # noqa: F401  ensure table creation
+import app.models.release  # noqa: F401  ensure table creation
 from app.core.logging_config import logger
 
 from fastapi import FastAPI, Request
@@ -26,17 +33,61 @@ from app.api.analysis_jobs import router as analysis_jobs_router
 from app.api.verification import router as verification_router
 from app.api.action_items import router as action_items_router
 from app.api.business_memory import router as business_memory_router
+from app.api.growth import router as growth_router
+from app.api.feedback import router as feedback_router, admin_router as feedback_admin_router
+from app.api.analytics import admin_router as analytics_admin_router
+from app.api.error_reports import router as error_reports_router
+from app.api.config import router as config_router
+from app.api.releases import admin_router as releases_admin_router
+from app.api.outbox import router as outbox_admin_router
+from app.api.ai_spend import admin_router as ai_spend_admin_router
+from app.services.auth_service import validate_jwt_secret
+from app.services.action_item_service import run_action_event_outbox_worker
+from app.services.ai_spend import public_ai_status
+from app.core.rate_limit import RateLimitMiddleware, RateLimiter
+from app.core.edge_origin import EdgeOriginAuthMiddleware
+from app.core.schema_startup import schema_auto_create_enabled, verify_database_schema
+
+
+# Validate after dotenv loading and before the application can accept traffic.
+validate_jwt_secret()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan: startup and shutdown events."""
     logger.info("lytio.startup", extra={"event": "startup"})
-    await init_db()
+    if schema_auto_create_enabled(os.getenv("APP_ENV")):
+        await init_db()
+    else:
+        async with async_session() as db:
+            await verify_database_schema(db)
     async with async_session() as db:
         from app.services import analysis_job_service
         await analysis_job_service.reconcile_stale_jobs(db)
+    outbox_stop_event = asyncio.Event()
+    outbox_worker_state = {"last_run_at": None, "last_result": None}
+    outbox_task = asyncio.create_task(
+        run_action_event_outbox_worker(
+            async_session,
+            outbox_stop_event,
+            worker_state=outbox_worker_state,
+        )
+    )
+    app.state.outbox_worker = {
+        "task": outbox_task,
+        "stop_event": outbox_stop_event,
+        "last_run_at": outbox_worker_state["last_run_at"],
+        "last_result": outbox_worker_state["last_result"],
+    }
     yield
+    outbox_stop_event.set()
+    app.state.outbox_worker = None
+    try:
+        await asyncio.wait_for(asyncio.shield(outbox_task), timeout=10)
+    except TimeoutError:
+        outbox_task.cancel()
+        await asyncio.gather(outbox_task, return_exceptions=True)
     logger.info("lytio.shutdown", extra={"event": "shutdown"})
 
 
@@ -46,6 +97,12 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+
+# Beta-only process-local limiter. Production must either run a single API
+# process or configure a verified shared/edge limiter; see PRODUCTION_SETUP.md.
+rate_limiter = RateLimiter()
+app.state.rate_limiter = rate_limiter
+app.add_middleware(RateLimitMiddleware, limiter=rate_limiter)
 
 # CORS: always allow production frontends and local dev, even when
 # CORS_ORIGINS is partially set in the environment (e.g. on Railway).
@@ -64,6 +121,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Production requests must prove Cloudflare origin before business routes run.
+# Added after CORS/RateLimit, so this middleware wraps them and executes first.
+if os.getenv("APP_ENV", "development").strip().lower() == "production":
+    app.add_middleware(EdgeOriginAuthMiddleware)
 
 # ── Production error handlers ──
 
@@ -99,6 +161,15 @@ app.include_router(analysis_jobs_router)
 app.include_router(verification_router)
 app.include_router(action_items_router)
 app.include_router(business_memory_router)
+app.include_router(growth_router)
+app.include_router(feedback_router)
+app.include_router(feedback_admin_router)
+app.include_router(analytics_admin_router)
+app.include_router(error_reports_router)
+app.include_router(config_router)
+app.include_router(releases_admin_router)
+app.include_router(outbox_admin_router)
+app.include_router(ai_spend_admin_router)
 
 
 @app.get("/")
@@ -143,4 +214,5 @@ async def ai_policy():
         "deletion": "Deleting a project removes all associated files and analysis data permanently.",
         "privacy": "All projects are private to their owner. No cross-account access.",
         "encryption": "Files are stored securely and accessed only through authenticated APIs.",
+        "ai_enabled": public_ai_status()["ai_enabled"],
     }

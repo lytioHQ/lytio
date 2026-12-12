@@ -5,7 +5,6 @@ canonical dataset (first sheet headers / typed columns / rows) without HTTP
 coupling. The workbook router remains the public API contract.
 """
 
-from pathlib import Path
 from typing import Any
 
 import re
@@ -13,8 +12,7 @@ import re
 from openpyxl import load_workbook
 
 from app.core.logging_config import logger
-
-UPLOAD_DIR = Path("storage/uploads")
+from app.core.upload_storage import resolve_upload_path
 
 _DATE_RE = re.compile(r"^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?$")
 _DATE_RE_CN = re.compile(r"^\d{4}年\d{1,2}月\d{1,2}日$")
@@ -27,10 +25,6 @@ class WorkbookAccessError(RuntimeError):
     def __init__(self, code: str, message: str):
         super().__init__(message)
         self.code = code
-
-
-def resolve_upload_path(user_id: int, saved_filename: str) -> Path:
-    return UPLOAD_DIR / str(user_id) / saved_filename
 
 
 def _looks_like_date(value: Any) -> bool:
@@ -96,8 +90,13 @@ def _find_header_index(rows: list[list[Any]]) -> int:
     return 0
 
 
-def extract_canonical_dataset(user_id: int, saved_filename: str) -> dict[str, Any]:
-    """Return the first sheet as workbook_name/sheet_name/headers/column_types/rows."""
+def extract_canonical_dataset(
+    user_id: int,
+    saved_filename: str,
+    *,
+    sheet_name: str | None = None,
+) -> dict[str, Any]:
+    """Return one sheet as workbook_name/sheet_name/headers/column_types/rows."""
     file_path = resolve_upload_path(user_id, saved_filename)
     logger.info(
         "analysis_job_workbook_lookup",
@@ -123,7 +122,13 @@ def extract_canonical_dataset(user_id: int, saved_filename: str) -> dict[str, An
         if not wb.worksheets:
             raise WorkbookAccessError("empty_workbook", "Workbook has no worksheets.")
 
-        sheet = wb.worksheets[0]
+        try:
+            sheet = wb[sheet_name] if sheet_name else wb.worksheets[0]
+        except KeyError as exc:
+            raise WorkbookAccessError(
+                "invalid_sheet",
+                f"Workbook sheet not found: {sheet_name}",
+            ) from exc
         raw_rows: list[list[Any]] = []
 
         for row in wb[sheet.title].iter_rows(values_only=True):
@@ -157,5 +162,54 @@ def extract_canonical_dataset(user_id: int, saved_filename: str) -> dict[str, An
             "column_types": column_types,
             "rows": rows,
         }
+    finally:
+        wb.close()
+
+
+def inspect_workbook_profile(user_id: int, saved_filename: str) -> dict[str, Any]:
+    """Return lightweight headers/types for every sheet for relevance review."""
+    file_path = resolve_upload_path(user_id, saved_filename)
+    if not file_path.exists():
+        raise WorkbookAccessError("missing_file", "Uploaded workbook not found.")
+    if file_path.suffix.lower() not in (".xlsx", ".xls"):
+        raise WorkbookAccessError("unsupported_file", "Unsupported workbook type.")
+    try:
+        wb = load_workbook(str(file_path), read_only=True, data_only=True)
+    except Exception as exc:
+        raise WorkbookAccessError("unreadable_file", f"Failed to open workbook: {exc}") from exc
+
+    try:
+        sheets: list[dict[str, Any]] = []
+        for sheet in wb.worksheets:
+            raw_rows: list[list[Any]] = []
+            for row in wb[sheet.title].iter_rows(values_only=True):
+                values = [v if v is not None else "" for v in row]
+                if all(v == "" for v in values):
+                    continue
+                raw_rows.append(values)
+                if len(raw_rows) >= 20:
+                    break
+            if not raw_rows:
+                sheets.append({"name": sheet.title, "row_count": 0, "headers": [], "column_types": {}})
+                continue
+            header_index = _find_header_index(raw_rows)
+            headers = [str(v) for v in raw_rows[header_index]]
+            column_data: dict[int, list[Any]] = {i: [] for i in range(len(headers))}
+            for row in raw_rows[header_index + 1:]:
+                for i, value in enumerate(row):
+                    if i in column_data:
+                        column_data[i].append(value)
+            sheets.append(
+                {
+                    "name": sheet.title,
+                    "row_count": max(0, sheet.max_row - header_index - 1) if sheet.max_row else 0,
+                    "headers": headers,
+                    "column_types": {
+                        header: _detect_type(column_data.get(index, []))
+                        for index, header in enumerate(headers)
+                    },
+                }
+            )
+        return {"sheets": sheets}
     finally:
         wb.close()

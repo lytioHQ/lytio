@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useEffect } from "react";
 import { t, UILanguage } from "@/lib/i18n";
+import { captureAttribution, trackGrowthEvent } from "@/lib/growthTracking";
 import { formatNumber } from "@/lib/formatNumber";
-import { Button, Card } from "@/components/ui";
-import primaryLogo from "../../../../public/logo/lytio-primary-light.svg";
+import primaryDarkLogo from "../../../../public/logo/lytio-primary-dark.svg";
 import BusinessHealthCard from "@/components/business/BusinessHealthCard";
 import MetricGrid from "@/components/business/MetricGrid";
 import InsightList from "@/components/business/InsightList";
@@ -16,331 +16,755 @@ import {
   buildDemoMetricGrid,
   buildDemoRecs,
   DEMO_PERIOD_COUNT,
+  demoCurrencyForLang,
   demoLatestPeriod,
   demoPeriodAt,
   formatMetricValue,
 } from "@/lib/demo";
 
-const sectionLabel = "text-caption font-semibold uppercase tracking-wider text-secondary";
+const container = "mx-auto w-full max-w-[1180px] px-4 sm:px-6 md:px-8";
+const darkEyebrow =
+  "text-[11px] font-semibold uppercase tracking-[0.22em] text-[#D4B181]";
+const lightEyebrow =
+  "text-[11px] font-semibold uppercase tracking-[0.22em] text-[#785B37]";
 
-const STEP_TINTS = [
-  "border-accent/20 bg-accent-soft",
-  "border-success/30 bg-success-soft",
-  "border-accent/20 bg-accent-soft",
-  "border-warning/30 bg-warning-soft",
-  "border-success/30 bg-success-soft",
-];
+function TrustIcon({ kind }: { kind: "play" | "lock" | "file" }) {
+  if (kind === "play") {
+    return (
+      <svg viewBox="0 0 24 24" fill="currentColor" className="h-3.5 w-3.5" aria-hidden>
+        <path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14z" />
+      </svg>
+    );
+  }
+
+  if (kind === "lock") {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="h-3.5 w-3.5"
+        aria-hidden
+      >
+        <rect x="4" y="10" width="16" height="11" rx="2" />
+        <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-3.5 w-3.5"
+      aria-hidden
+    >
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <path d="M14 2v6h6M8 14h8M8 18h5" />
+    </svg>
+  );
+}
+
+function SecurityIcon({ kind }: { kind: "privacy" | "scope" | "evidence" }) {
+  if (kind === "privacy") {
+    return (
+      <svg
+        viewBox="0 0 32 32"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="h-7 w-7"
+        aria-hidden
+      >
+        <path d="M16 3 27 7v8c0 7.2-4.6 11.8-11 14-6.4-2.2-11-6.8-11-14V7z" />
+        <path d="M12 16.5 15 19l6-6" />
+      </svg>
+    );
+  }
+
+  if (kind === "scope") {
+    return (
+      <svg
+        viewBox="0 0 32 32"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="h-7 w-7"
+        aria-hidden
+      >
+        <path d="M5 8.5h9l2 3h11v14H5z" />
+        <path d="M5 8.5v18M10 17h12M10 21h8" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      viewBox="0 0 32 32"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-7 w-7"
+      aria-hidden
+    >
+      <path d="M16 4a12 12 0 1 0 12 12" />
+      <path d="M16 10v7l5 3M23 4l1.3 3.7L28 9l-3.7 1.3L23 14l-1.3-3.7L18 9l3.7-1.3z" />
+    </svg>
+  );
+}
 
 export default function LandingPage({ lang }: { lang: UILanguage }) {
-  const T = (key: string, params?: Record<string, string | number>) => t(lang, key, params);
-  const router = useRouter();
-  // Single source of truth: the same demo snapshot used by /demo (generated
-  // from the real production pipeline). No hand-written mock numbers.
+  const T = (key: string, params?: Record<string, string | number>) =>
+    t(lang, key, params);
+
+  useEffect(() => {
+    captureAttribution();
+    trackGrowthEvent("landing_view");
+  }, []);
+
+  // Single source of truth: the same demo snapshot used by /demo.
   const latest = demoLatestPeriod();
+  const demoCurrency = demoCurrencyForLang(lang);
   const previewInsights = buildDemoInsights(latest, T).slice(0, 2);
   const previewRecs = buildDemoRecs(latest, T).slice(0, 2);
+
+  const problems = [
+    {
+      title: T("landing.problem.salesDecline"),
+      desc: T("landing.problem.salesDeclineDesc"),
+    },
+    {
+      title: T("landing.problem.regionalRisks"),
+      desc: T("landing.problem.regionalRisksDesc"),
+    },
+    {
+      title: T("landing.problem.productGaps"),
+      desc: T("landing.problem.productGapsDesc"),
+    },
+    {
+      title: T("landing.problem.inefficiency"),
+      desc: T("landing.problem.inefficiencyDesc"),
+    },
+  ];
+
+  const steps = [
+    { title: T("landing.how.step1Title"), desc: T("landing.how.step1Desc") },
+    { title: T("landing.how.step2Title"), desc: T("landing.how.step2Desc") },
+    { title: T("landing.how.step3Title"), desc: T("landing.how.step3Desc") },
+    { title: T("landing.how.step4Title"), desc: T("landing.how.step4Desc") },
+    { title: T("landing.how.step5Title"), desc: T("landing.how.step5Desc") },
+  ];
+
+  const differentiators = [
+    {
+      title: T("landing.diff.businessHealth"),
+      desc: T("landing.diff.businessHealthDesc"),
+    },
+    { title: T("landing.diff.evidence"), desc: T("landing.diff.evidenceDesc") },
+    {
+      title: T("landing.diff.executiveReports"),
+      desc: T("landing.diff.executiveReportsDesc"),
+    },
+    { title: T("landing.diff.timeline"), desc: T("landing.diff.timelineDesc") },
+    { title: T("landing.diff.impact"), desc: T("landing.diff.impactDesc") },
+    {
+      title: T("landing.diff.workspace"),
+      desc: T("landing.diff.workspaceDesc"),
+    },
+  ];
+
+  const securityItems = [
+    {
+      kind: "privacy" as const,
+      title: T("landing.security.privateWorkspace"),
+      desc: T("landing.security.privateWorkspaceDesc"),
+    },
+    {
+      kind: "scope" as const,
+      title: T("landing.security.userScoped"),
+      desc: T("landing.security.userScopedDesc"),
+    },
+    {
+      kind: "evidence" as const,
+      title: T("landing.security.explainable"),
+      desc: T("landing.security.explainableDesc"),
+    },
+  ];
+
   return (
-    <main className="min-h-screen overflow-x-clip bg-canvas">
-      {/* === HERO === */}
-      <section className="hero-glow relative overflow-hidden border-b border-border">
-        <div aria-hidden className="pointer-events-none absolute -top-32 left-1/2 h-[420px] w-[720px] -translate-x-1/2 rounded-full bg-accent-soft/70 blur-[110px]" />
-        <div aria-hidden className="pointer-events-none absolute top-24 right-[-140px] h-[300px] w-[300px] rounded-full bg-success-soft/60 blur-[100px]" />
-        <div className="relative mx-auto max-w-5xl px-4 pt-16 pb-20 text-center md:px-6 md:pt-24 md:pb-28">
-          <div className="mx-auto max-w-2xl">
-            <img
-              src={primaryLogo.src}
-              alt="Lytio"
-              className="mx-auto mb-4 h-[72px] w-auto md:h-[96px]"
-            />
-            <p className="mb-5 inline-flex rounded-full border border-accent/20 bg-accent/5 px-3.5 py-1 text-caption font-semibold text-accent">
-              {T("landing.badge")}
-            </p>
-            <h1 className="text-[32px] font-bold leading-tight tracking-tight text-ink md:text-display">
-              {T("landing.heroTitle")}
-            </h1>
-            <p className="mx-auto mt-5 max-w-[640px] text-body leading-relaxed text-secondary">
-              {T("landing.heroDesc")}
-            </p>
-            <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <Button onClick={() => router.push("/demo")} className="w-full px-8 sm:w-auto">
-                {T("landing.tryDemo")}
-              </Button>
-              <Button variant="secondary" onClick={() => router.push("/register")} className="w-full px-8 sm:w-auto">
-                {T("landing.startAnalysis")}
-              </Button>
-            </div>
-            <p className="mt-5 text-sm text-secondary">{T("landing.demoNote")}</p>
-            <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row sm:gap-7">
-              <p className="flex items-center gap-2 text-sm text-secondary">
-                <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-accent-soft text-accent">
-                  <svg viewBox="0 0 24 24" fill="currentColor" className="h-3 w-3"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14z" /></svg>
-                </span>
-                {T("landing.trust.noSignup")}
-              </p>
-              <p className="flex items-center gap-2 text-sm text-secondary">
-                <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-success-soft text-success">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
-                </span>
-                {T("landing.trust.private")}
-              </p>
-              <p className="flex items-center gap-2 text-sm text-secondary">
-                <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-accent-soft text-accent">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /><path d="m9 15 2 2 4-4" /></svg>
-                </span>
-                {T("landing.trust.evidence")}
-              </p>
-            </div>
-          </div>
-
-          {/* Real sales trend strip: three periods straight from the production demo fixture */}
-          <div className="relative mx-auto mt-12 grid max-w-3xl gap-3 sm:grid-cols-3">
-            {Array.from({ length: DEMO_PERIOD_COUNT }, (_, i) => i).map((idx) => {
-              const p = demoPeriodAt(idx);
-              const sales = p.computed_metrics.find((m) => m.metric_name === "total_sales");
-              const salesVal =
-                sales && sales.availability === "available" && sales.value != null
-                  ? formatMetricValue(sales, T, lang)
-                  : "—";
-              return (
-                <div
-                  key={idx}
-                  className="card-hover rounded-card border border-border bg-surface/85 p-4 text-left shadow-[0_2px_10px_rgba(0,0,0,0.05)]"
-                >
-                  <p className="text-caption font-semibold uppercase tracking-wider text-secondary">
-                    {T("demo.period.label", { n: idx + 1 })}
-                  </p>
-                  <p className="mt-2 text-2xl font-bold tabular-nums text-ink">{formatNumber(p.health_score.health_score, lang)}</p>
-                  <p className="text-caption text-secondary">{T("landing.diff.businessHealth")}</p>
-                  <p className="mt-2 truncate text-sm font-semibold text-ink">{salesVal}</p>
-                  <p className="text-caption text-secondary">{T("metric.name.total_sales")}</p>
-                </div>
-              );
-            })}
-          </div>
-
-{/* Real report preview: rendered by the same production components as /demo */}
-          <div className="relative mx-auto mt-14 max-w-3xl">
-            <div aria-hidden className="absolute -inset-6 rounded-card bg-accent-soft/70 blur-2xl" />
-            <Card className="relative overflow-hidden p-0 shadow-[0_4px_16px_rgba(0,0,0,0.12)]">
-              <div className="flex items-center justify-between border-b border-border px-5 py-4">
-                <p className="text-sm font-semibold text-ink">{T("landing.previewTitle")}</p>
-                <span className="rounded-full bg-success-soft px-2.5 py-0.5 text-xs font-medium text-success">
-                  {T("demo.demoBadge")}
-                </span>
-              </div>
-              <div className="space-y-6 p-5">
-                <BusinessHealthCard data={buildDemoHealthCard(latest, T, lang)} lang={lang} />
-                <MetricGrid metrics={buildDemoMetricGrid(latest, T, lang)} lang={lang} />
-                <InsightList insights={previewInsights} lang={lang} />
-                <RecommendationList recs={previewRecs} lang={lang} />
-              </div>
-            </Card>
-          </div>
-        </div>
-      </section>
-
-      {/* === PROBLEM === */}
-      <section
-        className="relative overflow-hidden border-b border-[#D9B5A6]/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.92),inset_0_-1px_0_rgba(255,255,255,0.38)]"
-        style={{
-          backgroundColor: "#F6DBCB",
-          backgroundImage: `
-            radial-gradient(92% 120% at 16% -18%, rgba(255,255,255,0.96) 0%, rgba(255,246,230,0.58) 22%, rgba(255,241,220,0.12) 46%, rgba(255,255,255,0) 62%),
-            radial-gradient(72% 105% at 88% 118%, rgba(196,127,106,0.42) 0%, rgba(222,161,141,0.16) 34%, rgba(255,255,255,0) 62%),
-            linear-gradient(118deg, rgba(255,255,255,0) 6%, rgba(255,255,255,0.4) 15%, rgba(255,255,255,0.08) 27%, rgba(255,255,255,0) 44%, rgba(255,255,255,0.24) 61%, rgba(255,255,255,0.04) 72%, rgba(255,255,255,0) 86%),
-            repeating-linear-gradient(92deg, rgba(255,255,255,0.04) 0px, rgba(255,255,255,0.012) 1px, rgba(163,98,82,0.02) 2px, transparent 3px, rgba(255,255,255,0.028) 4px, transparent 6px),
-            linear-gradient(145deg, #FFF9F0 0%, #FBEAD8 20%, #F6D7C4 42%, #EFC0AA 66%, #E2A692 86%, #D39A87 100%)
-          `,
-        }}
-      >
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 mix-blend-soft-light"
-          style={{
-            backgroundImage: `
-              radial-gradient(58% 78% at 20% -4%, rgba(255,255,255,0.9) 0%, rgba(255,255,255,0) 58%),
-              radial-gradient(76% 88% at 90% 112%, rgba(190,113,93,0.4) 0%, rgba(255,255,255,0) 58%)
-            `,
-          }}
-        />
+    <main className="landing-page min-h-screen overflow-x-clip bg-[#FBF8F1] text-[#12263D]">
+      {/* Hero: editorial thesis + real product evidence */}
+      <section className="relative overflow-hidden bg-[#0A1834] text-[#FAF7EF]">
         <div
           aria-hidden
           className="pointer-events-none absolute inset-0 opacity-80"
           style={{
-            backgroundImage: `
-              radial-gradient(circle at 50% 50%, rgba(255,255,255,0.05) 0 0.7px, rgba(255,255,255,0) 1.2px),
-              repeating-linear-gradient(88deg, rgba(255,255,255,0.025) 0px, rgba(255,255,255,0) 1px, rgba(153,91,76,0.018) 2px, rgba(255,255,255,0) 3px, rgba(255,255,255,0.02) 4px, rgba(255,255,255,0) 6px)
-            `,
-            backgroundSize: "4px 4px, 7px 100%",
-            backgroundPosition: "0 0, 0 0",
+            backgroundImage:
+              "radial-gradient(70% 80% at 84% 8%, rgba(122,157,174,0.18) 0%, rgba(13,33,56,0) 62%), radial-gradient(54% 62% at 8% 92%, rgba(99,129,112,0.15) 0%, rgba(13,33,56,0) 70%)",
           }}
         />
-        <div className="relative mx-auto max-w-5xl px-4 py-16 md:px-6 md:py-20">
-          <div className="mx-auto max-w-2xl text-center">
-            <p className={sectionLabel}>{T("landing.problemLabel")}</p>
-            <h2 className="mt-3 text-h2 text-ink">{T("landing.problemTitle")}</h2>
-            <p className="mx-auto mt-3 max-w-[680px] text-body leading-relaxed text-secondary">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 opacity-[0.14]"
+          style={{
+            backgroundImage:
+              "repeating-linear-gradient(102deg, rgba(255,255,255,0.13) 0px, rgba(255,255,255,0.13) 1px, rgba(255,255,255,0) 2px, rgba(255,255,255,0) 10px)",
+          }}
+        />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#C79C66]/80 to-transparent"
+        />
+
+        <div className={`${container} relative pb-16 pt-10 md:pb-24 md:pt-16`}>
+          <div className="grid items-start gap-12 lg:grid-cols-[0.82fr_1.18fr] lg:gap-14">
+            <div className="min-w-0 lg:pt-3">
+              <Link
+                href="/"
+                aria-label="Lytio"
+                className="relative isolate inline-flex items-center justify-center py-1"
+              >
+                <img
+                  src={primaryDarkLogo.src}
+                  alt="Lytio"
+                  className="relative h-[53px] w-auto md:h-[67px]"
+                />
+              </Link>
+
+              <div className="mt-10 flex items-center gap-4">
+                <span aria-hidden className="h-px w-12 bg-[#C79C66]" />
+                <p className={darkEyebrow}>{T("landing.badge")}</p>
+              </div>
+
+              <h1 className="landing-serif mt-6 max-w-[650px] text-balance text-[42px] font-semibold leading-[1.03] tracking-[-0.035em] text-[#FAF7EF] sm:text-[52px] lg:text-[62px]">
+                {T("landing.heroTitle")}
+              </h1>
+              <p className="mt-6 max-w-[590px] text-[16px] leading-8 text-[#D7DFE3] md:text-[18px]">
+                {T("landing.heroDesc")}
+              </p>
+
+              <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+                <Link
+                  href="/demo"
+                  className="inline-flex h-12 items-center justify-center rounded-[2px] border border-[#C89D67] bg-[#C89D67] px-7 text-sm font-semibold text-[#10243D] transition-colors hover:bg-[#D9B482] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D9B482]"
+                >
+                  {T("landing.tryDemo")}
+                </Link>
+                <Link
+                  href="/register"
+                  className="inline-flex h-12 items-center justify-center rounded-[2px] border border-white/25 bg-white/[0.04] px-7 text-sm font-semibold text-white transition-colors hover:border-white/40 hover:bg-white/[0.09] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
+                >
+                  {T("landing.startAnalysis")}
+                </Link>
+              </div>
+              <p className="mt-4 text-sm text-[#AEBCC4]">
+                {T("landing.demoNote")}
+              </p>
+
+              <ul className="mt-9 grid gap-px overflow-hidden border-y border-white/10 bg-white/10 sm:grid-cols-3">
+                {[
+                  {
+                    kind: "play" as const,
+                    label: T("landing.trust.noSignup"),
+                  },
+                  {
+                    kind: "lock" as const,
+                    label: T("landing.trust.private"),
+                  },
+                  {
+                    kind: "file" as const,
+                    label: T("landing.trust.evidence"),
+                  },
+                ].map((item) => (
+                  <li
+                    key={item.kind}
+                    className="flex min-w-0 items-start gap-3 bg-[#0D2138] px-3 py-4 text-sm leading-6 text-[#D7DFE3]"
+                  >
+                    <span className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#C79C66]/35 text-[#D4B181]">
+                      <TrustIcon kind={item.kind} />
+                    </span>
+                    <span className="min-w-0">{item.label}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="relative min-w-0 lg:mt-2">
+              <div
+                aria-hidden
+                className="absolute -left-4 top-10 h-[72%] w-px bg-gradient-to-b from-[#C79C66]/80 via-[#C79C66]/25 to-transparent md:-left-7"
+              />
+              <div className="relative border border-[#B98D58]/40 bg-[#FBF8F1] p-2 shadow-[0_30px_80px_rgba(0,0,0,0.28)]">
+                <div className="flex min-w-0 items-center justify-between gap-3 bg-[#14283F] px-4 py-3.5">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#D4B181]">
+                      {T("landing.previewTitle")}
+                    </p>
+                    <p className="mt-0.5 truncate text-xs text-[#AEBDC6]">
+                      {T("demo.period.label", { n: DEMO_PERIOD_COUNT })}
+                    </p>
+                  </div>
+                  <span className="shrink-0 border border-[#79A487]/40 bg-[#1B3B3C] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#BFD7C5]">
+                    {T("demo.demoBadge")}
+                  </span>
+                </div>
+                <div className="landing-paper-grain space-y-5 p-4 md:p-6">
+                  <BusinessHealthCard
+                    data={buildDemoHealthCard(latest, T, lang, demoCurrency)}
+                    lang={lang}
+                  />
+                  <MetricGrid
+                    metrics={buildDemoMetricGrid(latest, T, lang, demoCurrency)}
+                    lang={lang}
+                  />
+                  <InsightList insights={previewInsights} lang={lang} />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-12 border-y border-white/15 md:mt-16">
+            <div className="grid sm:grid-cols-3">
+              {Array.from({ length: DEMO_PERIOD_COUNT }, (_, idx) => idx).map(
+                (idx) => {
+                  const period = demoPeriodAt(idx);
+                  const sales = period.computed_metrics.find(
+                    (metric) => metric.metric_name === "total_sales",
+                  );
+                  const salesValue =
+                    sales &&
+                    sales.availability === "available" &&
+                    sales.value != null
+                      ? formatMetricValue(sales, T, lang, demoCurrency)
+                      : "—";
+
+                  return (
+                    <div
+                      key={idx}
+                      className="min-w-0 border-b border-white/15 px-1 py-6 sm:border-b-0 sm:border-r sm:px-6 sm:last:border-r-0"
+                    >
+                      <div className="flex items-start justify-between gap-4">
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#D4B181]">
+                            {T("demo.period.label", { n: idx + 1 })}
+                          </p>
+                          <p className="mt-2 break-words text-sm font-medium text-[#D7DFE3]">
+                            {salesValue}
+                          </p>
+                          <p className="mt-1 text-xs text-[#91A2AD]">
+                            {T("metric.name.total_sales")}
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <p className="landing-serif text-4xl font-semibold tabular-nums text-[#FAF7EF]">
+                            {formatNumber(
+                              period.health_score.health_score,
+                              lang,
+                            )}
+                          </p>
+                          <p className="mt-1 text-[10px] uppercase tracking-[0.12em] text-[#91A2AD]">
+                            {T("landing.diff.businessHealth")}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                },
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Diagnosis: warm editorial ledger */}
+      <section
+        aria-labelledby="landing-problem-title"
+        className="relative overflow-hidden border-b border-[#D8CEBF] bg-[#F5F0E7]"
+      >
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 opacity-45"
+          style={{
+            backgroundImage:
+              "radial-gradient(75% 100% at 8% 0%, rgba(255,255,255,0.95) 0%, rgba(255,255,255,0) 60%), linear-gradient(115deg, rgba(180,138,87,0.07), rgba(180,138,87,0) 34%)",
+          }}
+        />
+        <div
+          className={`${container} relative grid gap-12 py-16 md:py-24 lg:grid-cols-[0.74fr_1.26fr] lg:gap-20`}
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-4">
+              <span className={lightEyebrow}>01</span>
+              <span aria-hidden className="h-px w-14 bg-[#B48A57]" />
+              <p className={lightEyebrow}>{T("landing.problemLabel")}</p>
+            </div>
+            <h2
+              id="landing-problem-title"
+              className="landing-serif mt-6 max-w-[480px] text-balance text-[36px] font-semibold leading-[1.08] tracking-[-0.03em] text-[#12263D] md:text-[48px]"
+            >
+              {T("landing.problemTitle")}
+            </h2>
+            <p className="mt-6 max-w-[500px] text-[16px] leading-8 text-[#596877]">
               {T("landing.problemDesc")}
             </p>
+            <div
+              aria-hidden
+              className="mt-10 h-24 max-w-[280px] opacity-50"
+              style={{
+                backgroundImage:
+                  "repeating-linear-gradient(104deg, rgba(180,138,87,0.42) 0px, rgba(180,138,87,0.42) 1px, rgba(180,138,87,0) 2px, rgba(180,138,87,0) 9px), linear-gradient(128deg, rgba(255,255,255,0.9), rgba(180,138,87,0.12))",
+              }}
+            />
           </div>
-          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              { title: T("landing.problem.salesDecline"), desc: T("landing.problem.salesDeclineDesc") },
-              { title: T("landing.problem.regionalRisks"), desc: T("landing.problem.regionalRisksDesc") },
-              { title: T("landing.problem.productGaps"), desc: T("landing.problem.productGapsDesc") },
-              { title: T("landing.problem.inefficiency"), desc: T("landing.problem.inefficiencyDesc") },
-            ].map((item, i) => (
-              <Card
-                key={i}
-                className="p-5 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_4px_16px_rgba(0,0,0,0.08)]"
+
+          <div className="grid min-w-0 gap-x-10 sm:grid-cols-2">
+            {problems.map((item, index) => (
+              <article
+                key={index}
+                className="min-w-0 border-t border-[#C8BBAA] py-6 first:border-t-[#B48A57] sm:[&:nth-child(2)]:border-t-[#B48A57]"
               >
-                <p className="text-h3 text-ink">{item.title}</p>
-                <p className="mt-1.5 text-body leading-relaxed text-secondary">{item.desc}</p>
-              </Card>
+                <div className="flex items-baseline justify-between gap-4">
+                  <span className="text-[11px] font-semibold tracking-[0.16em] text-[#9A7346]">
+                    {String(index + 1).padStart(2, "0")}
+                  </span>
+                  <span aria-hidden className="h-px flex-1 bg-[#D7CCBD]" />
+                </div>
+                <h3 className="mt-5 text-[19px] font-semibold leading-7 text-[#12263D]">
+                  {item.title}
+                </h3>
+                <p className="mt-2 text-[14px] leading-7 text-[#63717C]">
+                  {item.desc}
+                </p>
+              </article>
             ))}
           </div>
         </div>
       </section>
 
-      {/* === HOW IT WORKS (five-layer capability path) === */}
-      <section className="border-b border-border">
-        <div className="mx-auto max-w-5xl px-4 py-16 md:px-6 md:py-20">
-          <div className="mx-auto max-w-2xl text-center">
-            <p className={sectionLabel}>{T("landing.howLabel")}</p>
-            <h2 className="mt-3 text-h2 text-ink">{T("landing.howTitle")}</h2>
+      {/* Method: pale blue operating path */}
+      <section
+        aria-labelledby="landing-how-title"
+        className="landing-blue-grid relative overflow-hidden border-b border-[#CBD9DF] bg-[#E8EFF3]"
+      >
+        <div className={`${container} grid gap-12 py-16 md:py-24 lg:grid-cols-[0.72fr_1.28fr] lg:gap-20`}>
+          <div className="min-w-0">
+            <div className="flex items-center gap-4">
+              <span className={lightEyebrow}>02</span>
+              <span aria-hidden className="h-px w-14 bg-[#B48A57]" />
+              <p className={lightEyebrow}>{T("landing.howLabel")}</p>
+            </div>
+            <h2
+              id="landing-how-title"
+              className="landing-serif mt-6 max-w-[470px] text-balance text-[36px] font-semibold leading-[1.08] tracking-[-0.03em] text-[#12263D] md:text-[48px]"
+            >
+              {T("landing.howTitle")}
+            </h2>
+            <div className="mt-10 hidden h-px w-full max-w-[300px] bg-gradient-to-r from-[#B48A57] to-transparent lg:block" />
           </div>
-          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {[
-              { step: "1", title: T("landing.how.step1Title"), desc: T("landing.how.step1Desc") },
-              { step: "2", title: T("landing.how.step2Title"), desc: T("landing.how.step2Desc") },
-              { step: "3", title: T("landing.how.step3Title"), desc: T("landing.how.step3Desc") },
-              { step: "4", title: T("landing.how.step4Title"), desc: T("landing.how.step4Desc") },
-              { step: "5", title: T("landing.how.step5Title"), desc: T("landing.how.step5Desc") },
-            ].map((item, i) => (
-              <div key={i} className={`relative rounded-card border p-6 ${STEP_TINTS[i]}`}>
-                {i < 4 ? (
-                  <span aria-hidden className="absolute right-4 top-4 text-base text-secondary/50">→</span>
-                ) : null}
-                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/80 text-sm font-bold text-ink shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
-                  {item.step}
+
+          <ol className="min-w-0 border-l border-[#AFC3CD]">
+            {steps.map((item, index) => (
+              <li
+                key={index}
+                className="group relative grid min-w-0 grid-cols-[48px_1fr] gap-4 border-b border-[#C6D5DC] py-6 first:pt-1 md:grid-cols-[70px_1fr] md:gap-6"
+              >
+                <span className="landing-serif relative z-10 flex h-10 w-10 items-center justify-center rounded-full border border-[#A98355] bg-[#F8FAFA] text-sm font-semibold text-[#7A5B36] md:h-11 md:w-11">
+                  {String(index + 1).padStart(2, "0")}
                 </span>
-                <p className="mt-4 text-h3 text-ink">{item.title}</p>
-                <p className="mt-1.5 text-body leading-relaxed text-secondary">{item.desc}</p>
-              </div>
+                <div className="min-w-0 pt-0.5">
+                  <div className="flex flex-col gap-1 md:flex-row md:items-baseline md:justify-between md:gap-6">
+                    <h3 className="text-[18px] font-semibold leading-7 text-[#12263D] md:text-[20px]">
+                      {item.title}
+                    </h3>
+                    <span
+                      aria-hidden
+                      className="hidden text-[#9A805F] transition-transform group-hover:translate-x-1 md:block"
+                    >
+                      →
+                    </span>
+                  </div>
+                  <p className="mt-2 max-w-[680px] text-[14px] leading-7 text-[#5F707C]">
+                    {item.desc}
+                  </p>
+                </div>
+              </li>
             ))}
-          </div>
+          </ol>
         </div>
       </section>
 
-      {/* === PRODUCT DIFFERENTIATION === */}
-      <section className="section-gradient border-b border-border">
-        <div className="mx-auto max-w-5xl px-4 py-16 md:px-6 md:py-20">
-          <div className="mx-auto max-w-2xl text-center">
-            <p className={sectionLabel}>{T("landing.diffLabel")}</p>
-            <h2 className="mt-3 text-h2 text-ink">{T("landing.diffTitle")}</h2>
+      {/* Capability matrix: restrained navy contrast */}
+      <section
+        aria-labelledby="landing-diff-title"
+        className="relative overflow-hidden border-b border-[#263C51] bg-[#10243D] text-[#FAF7EF]"
+      >
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 opacity-50"
+          style={{
+            backgroundImage:
+              "radial-gradient(52% 60% at 88% 2%, rgba(131,165,181,0.16), transparent 68%), linear-gradient(145deg, rgba(180,138,87,0.08), transparent 36%)",
+          }}
+        />
+        <div className={`${container} relative grid gap-12 py-16 md:py-24 lg:grid-cols-[0.7fr_1.3fr] lg:gap-20`}>
+          <div className="min-w-0">
+            <div className="flex items-center gap-4">
+              <span className={darkEyebrow}>03</span>
+              <span aria-hidden className="h-px w-14 bg-[#C79C66]" />
+              <p className={darkEyebrow}>{T("landing.diffLabel")}</p>
+            </div>
+            <h2
+              id="landing-diff-title"
+              className="landing-serif mt-6 max-w-[460px] text-balance text-[36px] font-semibold leading-[1.08] tracking-[-0.03em] text-[#FAF7EF] md:text-[48px]"
+            >
+              {T("landing.diffTitle")}
+            </h2>
           </div>
-          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {[
-              { title: T("landing.diff.businessHealth"), desc: T("landing.diff.businessHealthDesc") },
-              { title: T("landing.diff.evidence"), desc: T("landing.diff.evidenceDesc") },
-              { title: T("landing.diff.executiveReports"), desc: T("landing.diff.executiveReportsDesc") },
-              { title: T("landing.diff.timeline"), desc: T("landing.diff.timelineDesc") },
-              { title: T("landing.diff.impact"), desc: T("landing.diff.impactDesc") },
-              { title: T("landing.diff.workspace"), desc: T("landing.diff.workspaceDesc") },
-            ].map((item, i) => (
-              <Card
-                key={i}
-                variant={i === 0 ? "highlighted" : "default"}
-                className="p-5 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_4px_16px_rgba(0,0,0,0.08)]"
+
+          <div className="grid min-w-0 sm:grid-cols-2">
+            {differentiators.map((item, index) => (
+              <article
+                key={index}
+                className={`min-w-0 border-t border-white/15 px-0 py-6 sm:px-6 ${
+                  index === 0 ? "border-t-[#C79C66]" : ""
+                }`}
               >
-                <p className="text-h3 text-ink">{item.title}</p>
-                <p className="mt-1.5 text-body leading-relaxed text-secondary">{item.desc}</p>
-              </Card>
+                <div className="flex items-baseline justify-between gap-4">
+                  <span className="text-[10px] font-semibold tracking-[0.18em] text-[#C9A477]">
+                    {String(index + 1).padStart(2, "0")}
+                  </span>
+                  <span aria-hidden className="h-px flex-1 bg-white/10" />
+                </div>
+                <h3 className="mt-5 text-[18px] font-semibold leading-7 text-white">
+                  {item.title}
+                </h3>
+                <p className="mt-2 text-[14px] leading-7 text-[#BCC8CF]">
+                  {item.desc}
+                </p>
+              </article>
             ))}
           </div>
         </div>
       </section>
 
-      {/* === PRODUCT SHOWCASE (real output, same snapshot as /demo) === */}
-      <section className="border-b border-border bg-muted">
-        <div className="mx-auto max-w-5xl px-4 py-16 md:px-6 md:py-20">
-          <div className="mx-auto max-w-2xl text-center">
-            <p className={sectionLabel}>{T("landing.showcaseLabel")}</p>
-            <h2 className="mt-3 text-h2 text-ink">{T("landing.showcaseTitle")}</h2>
-            <p className="mx-auto mt-3 max-w-[680px] text-body leading-relaxed text-secondary">
-              {T("landing.showcaseDesc")}
-            </p>
+      {/* Product evidence: one continuous report sheet */}
+      <section
+        aria-labelledby="landing-showcase-title"
+        className="relative overflow-hidden border-b border-[#DED5C7] bg-[#FBF8F1]"
+      >
+        <div
+          aria-hidden
+          className="pointer-events-none absolute right-0 top-0 h-full w-[36%] opacity-35"
+          style={{
+            backgroundImage:
+              "repeating-linear-gradient(100deg, rgba(180,138,87,0.12) 0px, rgba(180,138,87,0.12) 1px, transparent 2px, transparent 12px)",
+          }}
+        />
+        <div className={`${container} relative py-16 md:py-24`}>
+          <div className="grid items-end gap-8 lg:grid-cols-[1fr_auto]">
+            <div className="min-w-0">
+              <div className="flex items-center gap-4">
+                <span className={lightEyebrow}>04</span>
+                <span aria-hidden className="h-px w-14 bg-[#B48A57]" />
+                <p className={lightEyebrow}>{T("landing.showcaseLabel")}</p>
+              </div>
+              <h2
+                id="landing-showcase-title"
+                className="landing-serif mt-6 max-w-[700px] text-balance text-[36px] font-semibold leading-[1.08] tracking-[-0.03em] text-[#12263D] md:text-[50px]"
+              >
+                {T("landing.showcaseTitle")}
+              </h2>
+              <p className="mt-5 max-w-[720px] text-[16px] leading-8 text-[#5B6A76]">
+                {T("landing.showcaseDesc")}
+              </p>
+            </div>
+            <Link
+              href="/demo"
+              className="inline-flex h-11 shrink-0 items-center justify-center rounded-[2px] border border-[#17314A] bg-[#17314A] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#25425E]"
+            >
+              {T("landing.tryDemo")}
+            </Link>
           </div>
 
-          <div className="mt-12 space-y-8">
-            <BusinessHealthCard data={buildDemoHealthCard(latest, T, lang)} lang={lang} />
-            <MetricGrid metrics={buildDemoMetricGrid(latest, T, lang)} lang={lang} />
-            <InsightList insights={buildDemoInsights(latest, T)} lang={lang} />
-            <RecommendationList recs={buildDemoRecs(latest, T)} lang={lang} />
-            <div className="flex justify-center pt-2">
-              <Button onClick={() => router.push("/demo")} className="px-8">
-                {T("landing.tryDemo")}
-              </Button>
+          <div className="relative mt-12 border border-[#CFC4B4] bg-[#FFFDF9] shadow-[0_24px_70px_rgba(50,40,28,0.11)]">
+            <div
+              aria-hidden
+              className="absolute inset-y-0 left-0 w-1 bg-[#B48A57]"
+            />
+            <div className="flex flex-col gap-3 border-b border-[#DED5C7] px-5 py-4 sm:flex-row sm:items-center sm:justify-between md:px-8">
+              <div className="flex items-center gap-3">
+                <span className="h-2 w-2 rounded-full bg-[#6E947A]" />
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#6B665D]">
+                  {T("landing.previewTitle")}
+                </p>
+              </div>
+              <span className="w-fit border border-[#8AAC93]/50 bg-[#E8F0E9] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#3F6650]">
+                {T("demo.demoBadge")}
+              </span>
+            </div>
+            <div className="min-w-0 space-y-8 p-4 sm:p-6 md:p-10">
+              <BusinessHealthCard
+                data={buildDemoHealthCard(latest, T, lang, demoCurrency)}
+                lang={lang}
+              />
+              <MetricGrid
+                metrics={buildDemoMetricGrid(latest, T, lang, demoCurrency)}
+                lang={lang}
+              />
+              <div className="grid min-w-0 gap-8 border-t border-[#E0D8CC] pt-8 lg:grid-cols-2 lg:gap-12">
+                <div className="min-w-0">
+                  <InsightList
+                    insights={buildDemoInsights(latest, T)}
+                    lang={lang}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <RecommendationList
+                    recs={buildDemoRecs(latest, T)}
+                    lang={lang}
+                  />
+                </div>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* === DEMO CTA (dark) === */}
-      <section className="relative overflow-hidden border-b border-border bg-ink">
-        <div aria-hidden className="pointer-events-none absolute -top-24 left-1/2 h-[320px] w-[640px] -translate-x-1/2 rounded-full bg-accent/25 blur-[110px]" />
-        <div className="relative mx-auto max-w-5xl px-4 py-16 text-center md:px-6 md:py-24">
-          <div className="mx-auto max-w-lg">
-            <p className="text-caption font-semibold uppercase tracking-wider text-white/60">{T("landing.ctaLabel")}</p>
-            <h2 className="mt-3 text-h2 text-white">{T("landing.ctaTitle")}</h2>
-            <p className="mx-auto mt-3 text-body leading-relaxed text-white/70">
+      {/* CTA: quiet green field, strong editorial close */}
+      <section className="relative overflow-hidden border-b border-[#C6D3C8] bg-[#E2EAE3]">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 opacity-45"
+          style={{
+            backgroundImage:
+              "radial-gradient(60% 90% at 12% 10%, rgba(255,255,255,0.9), transparent 65%), radial-gradient(52% 80% at 90% 100%, rgba(111,148,123,0.16), transparent 70%)",
+          }}
+        />
+        <div className={`${container} relative grid gap-10 py-16 md:py-24 lg:grid-cols-[1fr_auto] lg:items-end`}>
+          <div className="min-w-0">
+            <div className="flex items-center gap-4">
+              <span className={lightEyebrow}>05</span>
+              <span aria-hidden className="h-px w-14 bg-[#B48A57]" />
+              <p className={lightEyebrow}>{T("landing.ctaLabel")}</p>
+            </div>
+            <h2 className="landing-serif mt-6 max-w-[760px] text-balance text-[36px] font-semibold leading-[1.08] tracking-[-0.03em] text-[#12263D] md:text-[50px]">
+              {T("landing.ctaTitle")}
+            </h2>
+            <p className="mt-5 max-w-[680px] text-[16px] leading-8 text-[#52665A]">
               {T("landing.ctaDesc")}
             </p>
-            <div className="mt-6 flex justify-center">
-              <Button variant="secondary" onClick={() => router.push("/demo")} className="px-8">
-                {T("landing.tryDemo")}
-              </Button>
+          </div>
+          <Link
+            href="/demo"
+            className="inline-flex h-12 items-center justify-center gap-3 rounded-[2px] bg-[#12263D] px-8 text-sm font-semibold text-white transition-colors hover:bg-[#213B56]"
+          >
+            <span>{T("landing.tryDemo")}</span>
+            <span aria-hidden>→</span>
+          </Link>
+        </div>
+      </section>
+
+      {/* Security: trust as a concise appendix */}
+      <section
+        aria-labelledby="landing-security-title"
+        className="border-b border-[#DDD5C9] bg-[#FCFAF6]"
+      >
+        <div className={`${container} py-16 md:py-20`}>
+          <div className="grid gap-8 lg:grid-cols-[0.72fr_1.28fr] lg:items-start lg:gap-20">
+            <div className="min-w-0">
+              <div className="flex items-center gap-4">
+                <span className={lightEyebrow}>06</span>
+                <span aria-hidden className="h-px w-14 bg-[#B48A57]" />
+                <p className={lightEyebrow}>{T("landing.securityLabel")}</p>
+              </div>
+              <h2
+                id="landing-security-title"
+                className="landing-serif mt-6 text-balance text-[34px] font-semibold leading-[1.1] tracking-[-0.03em] text-[#12263D] md:text-[42px]"
+              >
+                {T("landing.securityTitle")}
+              </h2>
+            </div>
+            <div className="grid min-w-0 gap-px overflow-hidden border border-[#D9D0C3] bg-[#D9D0C3] md:grid-cols-3">
+              {securityItems.map((item, index) => (
+                <article
+                  key={index}
+                  className="min-w-0 bg-[#FCFAF6] p-5 md:p-6"
+                >
+                  <span className="flex h-11 w-11 items-center justify-center rounded-full border border-[#AF8A5B]/45 text-[#7B5D39]">
+                    <SecurityIcon kind={item.kind} />
+                  </span>
+                  <h3 className="mt-5 text-[17px] font-semibold leading-6 text-[#12263D]">
+                    {item.title}
+                  </h3>
+                  <p className="mt-2 text-[14px] leading-7 text-[#62717B]">
+                    {item.desc}
+                  </p>
+                </article>
+              ))}
             </div>
           </div>
         </div>
       </section>
 
-      {/* === SECURITY === */}
-      <section className="border-b border-border bg-canvas">
-        <div className="mx-auto max-w-5xl px-4 py-16 md:px-6 md:py-20">
-          <div className="mx-auto max-w-2xl text-center">
-            <p className={sectionLabel}>{T("landing.securityLabel")}</p>
-            <h2 className="mt-3 text-h2 text-ink">{T("landing.securityTitle")}</h2>
-          </div>
-          <div className="mt-10 grid gap-4 sm:grid-cols-3">
-            {[
-              { icon: "🔒", title: T("landing.security.privateWorkspace"), desc: T("landing.security.privateWorkspaceDesc") },
-              { icon: "📁", title: T("landing.security.userScoped"), desc: T("landing.security.userScopedDesc") },
-              { icon: "🧠", title: T("landing.security.explainable"), desc: T("landing.security.explainableDesc") },
-            ].map((item, i) => (
-              <Card
-                key={i}
-                className="p-6 text-center transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_4px_16px_rgba(0,0,0,0.08)]"
+      <footer className="relative overflow-hidden bg-[#0A1834] text-[#E9EEF0]">
+        <div
+          aria-hidden
+          className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#C79C66]/75 to-transparent"
+        />
+        <div className={`${container} py-10 md:py-12`}>
+          <div className="flex flex-col gap-8 md:flex-row md:items-center md:justify-between">
+            <div className="min-w-0">
+              <Link
+                href="/"
+                aria-label="Lytio"
+                className="relative isolate inline-flex items-center justify-center py-1"
               >
-                <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-control bg-surface text-2xl shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
-                  {item.icon}
-                </span>
-                <p className="mt-4 text-h3 text-ink">{item.title}</p>
-                <p className="mt-1.5 text-body leading-relaxed text-secondary">{item.desc}</p>
-              </Card>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* === FOOTER === */}
-      <footer className="border-t border-border bg-canvas">
-        <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-4 px-4 py-8 sm:flex-row md:px-6">
-          <p className="text-sm text-secondary">{T("landing.footerBrand")}</p>
-          <div className="flex items-center gap-6">
-            <Link href="/demo" className="text-sm text-secondary transition-colors hover:text-ink">{T("landing.footerDemo")}</Link>
-            <Link href="/login" className="text-sm text-secondary transition-colors hover:text-ink">{T("landing.footerSignIn")}</Link>
-            <Button onClick={() => router.push("/register")}>{T("landing.footerGetStarted")}</Button>
+                <img
+                  src={primaryDarkLogo.src}
+                  alt="Lytio"
+                  className="relative h-12 w-auto md:h-[53px]"
+                />
+              </Link>
+              <p className="mt-3 max-w-[520px] text-sm leading-6 text-[#AEBCC5]">
+                {T("landing.footerBrand")}
+              </p>
+            </div>
+            <nav
+              aria-label="Footer"
+              className="flex flex-col items-start gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-6"
+            >
+              <Link
+                href="/demo"
+                className="text-sm text-[#D7E0E4] transition-colors hover:text-white"
+              >
+                {T("landing.footerDemo")}
+              </Link>
+              <Link
+                href="/login"
+                className="text-sm text-[#D7E0E4] transition-colors hover:text-white"
+              >
+                {T("landing.footerSignIn")}
+              </Link>
+              <Link
+                href="/register"
+                className="inline-flex h-10 items-center justify-center rounded-[2px] border border-[#C79C66] bg-[#C79C66] px-5 text-sm font-semibold text-[#10243D] transition-colors hover:bg-[#D9B482]"
+              >
+                {T("landing.footerGetStarted")}
+              </Link>
+            </nav>
           </div>
         </div>
       </footer>

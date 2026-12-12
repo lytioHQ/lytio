@@ -193,11 +193,17 @@ const DISPLAY_METRICS = [
 
 type TFunc = (key: string, params?: Record<string, string | number>) => string;
 
-export function demoCurrencyForLang(lang: UILanguage): string {
-  if (lang === "en") return "USD";
-  if (lang === "ja") return "JPY";
-  if (lang === "de") return "EUR";
-  return "CNY";
+export const DEMO_CURRENCY_BY_LANG = {
+  zh: "CNY",
+  en: "USD",
+  ja: "JPY",
+  de: "EUR",
+} as const;
+
+export type DemoCurrency = (typeof DEMO_CURRENCY_BY_LANG)[UILanguage];
+
+export function demoCurrencyForLang(lang: UILanguage): DemoCurrency {
+  return DEMO_CURRENCY_BY_LANG[lang];
 }
 
 const PRODUCT_I18N_KEY: Record<string, string> = {
@@ -254,7 +260,7 @@ function formatMetricDisplay(
   name: string,
   rawValue: number | string | null | undefined,
   lang: UILanguage,
-  currency = "CNY",
+  currency: DemoCurrency,
 ): { display: string; full?: string } {
   if (rawValue == null || rawValue === "") return { display: "—" };
   if (isCurrencyMetric(name)) {
@@ -275,7 +281,7 @@ export function formatMetricValue(
   m: DemoComputedMetric,
   T: TFunc,
   lang: UILanguage = "zh",
-  currency = "CNY",
+  currency: DemoCurrency,
 ): string {
   if (m.availability !== "available" || m.value == null) return "—";
   if (m.metric_name === "customer_concentration") {
@@ -325,7 +331,7 @@ export function buildDemoHealthCard(
   period: DemoPeriod,
   T: TFunc,
   lang: UILanguage = "zh",
-  currency = "CNY",
+  currency: DemoCurrency,
 ): DemoHealthCardData {
   const hs = period.health_score;
   const params = periodNarrative(period).params;
@@ -365,7 +371,7 @@ export function buildDemoMetricGrid(
   period: DemoPeriod,
   T: TFunc,
   lang: UILanguage = "zh",
-  currency = "CNY",
+  currency: DemoCurrency,
 ): DemoMetricGridItem[] {
   const index = DEMO_RESULT.periods.findIndex((p) => p.period_id === period.period_id);
   const previous = index > 0 ? DEMO_RESULT.periods[index - 1] : null;
@@ -436,7 +442,7 @@ export function buildDemoExecutiveSummary(
   period: DemoPeriod,
   T: TFunc,
   lang: UILanguage = "zh",
-  currency = "CNY",
+  currency: DemoCurrency,
 ): string {
   const params = periodNarrative(period).params;
   const total = parseNumber(params.total_sales);

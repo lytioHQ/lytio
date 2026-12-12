@@ -1,6 +1,13 @@
 import type { ComponentPropsWithoutRef, Ref } from "react";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+export type ButtonVariant =
+  | "primary"
+  | "secondary"
+  | "ghost"
+  | "danger"
+  | "editorial"
+  | "editorial-soft"
+  | "editorial-outline";
 
 export interface ButtonProps extends ComponentPropsWithoutRef<"button"> {
   variant?: ButtonVariant;
@@ -16,6 +23,12 @@ const variantClasses: Record<ButtonVariant, string> = {
     "bg-transparent text-secondary hover:bg-canvas hover:text-ink focus-visible:outline-accent",
   danger:
     "bg-danger text-white hover:bg-danger-hover focus-visible:outline-danger",
+  editorial:
+    "border border-[#17314A] bg-[#17314A] text-[#FAF7EF] hover:bg-[#25425E] focus-visible:outline-[#B48A57]",
+  "editorial-soft":
+    "border border-[#CFC4B4] bg-[#FBF8F1] text-[#12263D] hover:bg-[#E8EFF3] focus-visible:outline-[#B48A57]",
+  "editorial-outline":
+    "border border-[#C79C66]/60 bg-white/[0.04] text-[#FAF7EF] hover:bg-white/[0.09] focus-visible:outline-white",
 };
 
 const baseClasses =

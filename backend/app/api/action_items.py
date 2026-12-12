@@ -215,7 +215,11 @@ async def list_executions(
     project = await project_service.get_project(db, project_id, user.id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
-    records = await action_execution_service.list_executions(db, action_id)
+    records = await action_execution_service.list_executions(
+        db, project_id, user.id, action_id
+    )
+    if records is None:
+        raise HTTPException(status_code=404, detail="Action item not found")
     return [
         ExecutionOut(
             id=r.id,
@@ -242,7 +246,11 @@ async def list_observations(
     project = await project_service.get_project(db, project_id, user.id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
-    rows = await action_execution_service.list_observations(db, action_id)
+    rows = await action_execution_service.list_observations(
+        db, project_id, user.id, action_id
+    )
+    if rows is None:
+        raise HTTPException(status_code=404, detail="Action item not found")
     return [
         ObservationOut(
             **{k: v for k, v in action_execution_service.observation_dict(o).items() if k != "description"}

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { TOKEN_KEY, apiFetch } from "@/lib/apiFetch";
 import { t, UILanguage } from "@/lib/i18n";
+import { trackGrowthEvent } from "@/lib/growthTracking";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 
@@ -234,6 +235,15 @@ export default function BusinessActions({
         body: JSON.stringify({ kind: "execution", note, client_key: `ui-${item.id}-${Date.now()}` }),
       });
       if (!res.ok) throw new Error("failed");
+      const execution = (await res.json()) as { id: number };
+      trackGrowthEvent(
+        "action_executed",
+        {},
+        {
+          projectId: Number(item.project_id),
+          eventId: `action-executed-${execution.id}`,
+        },
+      );
       setNotes((n) => ({ ...n, [item.id]: "" }));
       setFeedback({ kind: "ok", text: T("action.execution.saved") });
       await loadActions();

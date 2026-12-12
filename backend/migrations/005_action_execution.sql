@@ -6,6 +6,7 @@
 ALTER TABLE action_items ADD COLUMN IF NOT EXISTS target_metric_name VARCHAR(80);
 ALTER TABLE action_items ADD COLUMN IF NOT EXISTS target_direction VARCHAR(20);
 ALTER TABLE action_items ADD COLUMN IF NOT EXISTS target_metric_source VARCHAR(20) DEFAULT 'none';
+ALTER TABLE action_items ALTER COLUMN target_metric_source SET DEFAULT 'none';
 
 CREATE TABLE IF NOT EXISTS action_executions (
   id              BIGSERIAL PRIMARY KEY,
