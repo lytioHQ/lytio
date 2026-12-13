@@ -61,14 +61,17 @@ uv sync                          # Install dependencies
 uv run uvicorn app.main:app \    # Start server
   --host 0.0.0.0 \
   --port 8000 \
-  --workers 4                    # Production: 2-4 workers per CPU
+  --workers 1                    # Beta: one API process/replica
 ```
 
 **Production considerations:**
 - Run behind a reverse proxy (nginx, Caddy)
 - Set `APP_DEBUG=false` to hide stack traces
-- Use `--workers 4` for concurrency
-- Consider `gunicorn` + `uvicorn` workers for process management
+- Keep `--workers 1` for Beta. The in-process rate limiter and Outbox worker are
+  process-local; do not add API workers or replicas until shared/edge rate
+  limiting and an Outbox leader/lock design have been verified.
+- `gunicorn` + multiple `uvicorn` workers is only for a later deployment design
+  that addresses both limits.
 
 **Beta rate limiting:** the built-in limiter uses process-local counters. It is
 not a distributed limiter and does not share counts across workers or replicas.
@@ -76,7 +79,9 @@ For public Beta, run one API process or configure and verify an edge/shared
 limiter.
 
 **Cloudflare Origin Authentication:** production business requests require a
-secret injected by a Cloudflare Request Header Transform Rule. The backend reads
+secret injected by the `lytio-api-proxy` Cloudflare Worker from its
+`ORIGIN_AUTH_SECRET` binding. The Worker overwrites
+`X-Lytio-Origin-Auth` on every request. The backend reads
 `EDGE_ORIGIN_AUTH_SECRETS` and validates the fixed header
 `X-Lytio-Origin-Auth` with `secrets.compare_digest()`. Only after that succeeds
 does it accept `CF-Connecting-IP` for rate-limit identity. Missing or invalid
@@ -85,9 +90,12 @@ origin authentication fails closed with HTTP 403. `X-Forwarded-For` and
 
 1. Generate a 256-bit secret locally; do not commit or print it.
 2. Set `EDGE_ORIGIN_AUTH_SECRETS` on the production `lytio` service only.
-3. Set `PUBLIC_API_HOSTS=api.lytio.co`.
-4. In Cloudflare, create a Request Header Transform Rule scoped to
-   `api.lytio.co` that **Set**s `X-Lytio-Origin-Auth` to the same secret.
+3. Set `PUBLIC_API_HOSTS=api.lytio.co,lytio-production.up.railway.app`.
+4. Set the same secret in the Cloudflare Worker `ORIGIN_AUTH_SECRET` binding.
+   The Worker rewrites the request URL to
+   `https://lytio-production.up.railway.app`, so the backend receives the
+   Railway origin as `Host`; therefore `api.lytio.co` is not the only allowed
+   Host in `PUBLIC_API_HOSTS`.
 5. Exempt only `OPTIONS` CORS preflight, `GET /health`, and
    `GET /api/config/ai-policy`.
 6. Do not configure the secret on `practical-happiness`.
@@ -96,9 +104,9 @@ origin authentication fails closed with HTTP 403. `X-Forwarded-For` and
    backend secret.
 
 The Railway default domain remains available for rollback, but non-exempt
-business requests through it fail closed because the Cloudflare-injected secret
-is absent. Real Cloudflare Transform Rule behavior and production host rejection
-must be verified after separate production configuration authorization.
+business requests sent directly to it fail closed because the Cloudflare
+Worker-injected secret is absent. Requests through the Worker use the Railway
+Host and must therefore satisfy the dual-host allowlist above.
 
 ---
 
@@ -166,7 +174,7 @@ If database is unavailable, the health endpoint returns `"status":"degraded"` wi
 | `JWT_EXPIRE_MINUTES` | No | `10080` (7 days) | Token expiration |
 | `CORS_ORIGINS` | No | `http://localhost:3000` | Comma-separated allowed origins |
 | `EDGE_ORIGIN_AUTH_SECRETS` | Yes in production | — | Active and optional previous Cloudflare origin secrets, comma-separated |
-| `PUBLIC_API_HOSTS` | Yes in production | `api.lytio.co` | Hosts allowed for non-exempt business requests |
+| `PUBLIC_API_HOSTS` | Yes in production | `api.lytio.co` | Comma-separated Hosts allowed for non-exempt business requests; production uses `api.lytio.co,lytio-production.up.railway.app` |
 | `APP_ENV` | No | `development` | `development` or `production` |
 | `APP_DEBUG` | No | `true` | Show detailed errors (dev only) |
 

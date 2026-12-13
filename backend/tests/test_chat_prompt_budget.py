@@ -251,3 +251,40 @@ def test_normal_chat_enters_existing_provider_flow(chat_client):
     authorize.assert_awaited_once()
     provider_post.assert_awaited_once()
     complete.assert_awaited_once()
+
+
+def test_malformed_chat_response_fails_reservation_before_complete(chat_client):
+    data = _chat_data()
+    provider_response = SimpleNamespace(
+        raise_for_status=lambda: None,
+        json=lambda: [],
+    )
+    with (
+        patch.object(
+            analysis_module,
+            "_load_bound_dataset",
+            new_callable=AsyncMock,
+            return_value=(
+                {"project_id": 1, "saved_filename": "bound.xlsx", "schema_mapping": {}},
+                _dataset(),
+                "hash",
+            ),
+        ),
+        patch.object(analysis_module, "_evaluate_bound_dataset", new_callable=AsyncMock),
+        patch.object(
+            analysis_module.AiSpendGuard,
+            "authorize",
+            new_callable=AsyncMock,
+            return_value=SimpleNamespace(event_id=1, user_id=7, model="deepseek-chat", reserved_total_tokens=2048),
+        ),
+        patch.object(analysis_module.AiSpendGuard, "complete", new_callable=AsyncMock) as complete,
+        patch.object(analysis_module.AiSpendGuard, "fail", new_callable=AsyncMock) as fail,
+        patch("app.api.analysis.httpx.AsyncClient.post", new_callable=AsyncMock, return_value=provider_response) as provider_post,
+    ):
+        response = chat_client.post("/api/analysis/chat", json=data)
+
+    assert response.status_code == 500, response.text
+    assert response.json()["detail"] == "Unexpected AI response format"
+    provider_post.assert_awaited_once()
+    fail.assert_awaited_once()
+    complete.assert_not_awaited()

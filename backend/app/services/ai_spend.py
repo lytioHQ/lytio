@@ -451,6 +451,7 @@ class AiSpendGuard:
                 extra={"event": "ai_spend", "user_id": reservation.user_id},
                 exc_info=True,
             )
+            await self.fail(reservation)
 
     async def fail(self, reservation: AiSpendReservation) -> None:
         try:

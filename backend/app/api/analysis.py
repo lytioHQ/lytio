@@ -484,18 +484,18 @@ async def chat_followup(
 
     try:
         answer = raw["choices"][0]["message"]["content"]
-    except (KeyError, IndexError):
-        raise HTTPException(status_code=500, detail="Unexpected AI response format")
+        usage = raw.get("usage") if isinstance(raw.get("usage"), dict) else {}
 
-    usage = raw.get("usage") if isinstance(raw.get("usage"), dict) else {}
-
-    metadata = {
-        "model": raw.get("model", model),
-        "latency_ms": latency_ms,
-        "prompt_tokens": usage.get("prompt_tokens"),
-        "completion_tokens": usage.get("completion_tokens"),
-        "total_tokens": usage.get("total_tokens"),
-    }
+        metadata = {
+            "model": raw.get("model", model),
+            "latency_ms": latency_ms,
+            "prompt_tokens": usage.get("prompt_tokens"),
+            "completion_tokens": usage.get("completion_tokens"),
+            "total_tokens": usage.get("total_tokens"),
+        }
+    except Exception as exc:
+        await guard.fail(reservation)
+        raise HTTPException(status_code=500, detail="Unexpected AI response format") from exc
     await guard.complete(reservation, metadata=metadata)
 
     return {

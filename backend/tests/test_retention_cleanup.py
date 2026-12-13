@@ -2,18 +2,23 @@
 
 import asyncio
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.services.retention_cleanup import (
+    _candidate_ids,
     cutoff_for_days,
     execute_cleanup,
     plan_cleanup,
     normalize_database_url,
 )
+from app.models.growth_event import GrowthEvent
 
 
 class FakeResult:
@@ -85,6 +90,59 @@ def test_dry_run_plans_counts_without_delete():
     assert (plan.candidate_count, plan.protected_count, plan.deletable_count) == (3, 1, 2)
     assert not any("DELETE" in statement for statement in db.executed)
     assert db.commits == 0
+
+
+def test_growth_events_cleanup_uses_occurred_at_for_delayed_reporting():
+    db = FakeSession([FakeResult(scalars=[1])])
+
+    plan = asyncio.run(plan_cleanup(db, "growth_events", NOW))
+
+    assert plan.candidate_count == 1
+    assert any("occurred_at" in statement for statement in db.executed)
+    assert not any("created_at" in statement for statement in db.executed)
+
+
+class SyncSessionAsAsync:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    async def execute(self, query):
+        return self._session.execute(query)
+
+
+def test_growth_events_delayed_report_is_selected_by_occurred_at():
+    engine = create_engine("sqlite://", echo=False)
+    GrowthEvent.__table__.create(engine)
+
+    with Session(engine) as session:
+        delayed = GrowthEvent(
+            client_event_id="delayed",
+            event_name="action_created",
+            properties={},
+            occurred_at=NOW.replace(microsecond=0) - timedelta(days=400),
+            created_at=NOW.replace(microsecond=0) - timedelta(days=1),
+        )
+        recent = GrowthEvent(
+            client_event_id="recent",
+            event_name="action_created",
+            properties={},
+            occurred_at=NOW.replace(microsecond=0) - timedelta(days=1),
+            created_at=NOW.replace(microsecond=0) - timedelta(days=400),
+        )
+        session.add_all([delayed, recent])
+        session.commit()
+        delayed_id = delayed.id
+
+        cutoff = cutoff_for_days(NOW, 365)
+    async def run():
+        return await _candidate_ids(
+            SyncSessionAsAsync(session),
+            "growth_events",
+            cutoff,
+        )
+
+    candidate_ids = asyncio.run(run())
+    assert candidate_ids == [delayed_id]
 
 
 def test_execute_deletes_in_batches_and_skips_protected_feedback():

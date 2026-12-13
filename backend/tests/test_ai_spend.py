@@ -6,12 +6,14 @@ import asyncio
 import sys
 from pathlib import Path
 from typing import Any
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.services.ai_spend import (
     AiSpendDenied,
     AiSpendGuard,
+    AiSpendReservation,
     load_policy,
 )
 
@@ -46,6 +48,24 @@ class FakeSession:
 
     async def refresh(self, _item: Any) -> None:
         return None
+
+
+class CompleteFailureSession(FakeSession):
+    def __init__(self, event: Any) -> None:
+        super().__init__()
+        self.event = event
+        self.commit_failures = 1
+        self.gets = 0
+
+    async def get(self, _model: Any, _event_id: int) -> Any:
+        self.gets += 1
+        return self.event
+
+    async def commit(self) -> None:
+        if self.commit_failures:
+            self.commit_failures -= 1
+            raise RuntimeError("forced complete failure")
+        self.commits += 1
 
 
 def test_ai_defaults_fail_closed():
@@ -149,3 +169,40 @@ def raise_denied():
             return True
 
     return Catcher()
+
+
+def test_complete_failure_marks_reservation_failed_without_double_settlement():
+    event = SimpleNamespace(
+        id=1,
+        user_id=1,
+        model="deepseek-v4-pro",
+        status="reserved",
+        prompt_tokens=None,
+        completion_tokens=None,
+        total_tokens=None,
+        usage_missing=False,
+        estimated_cost_micros=None,
+        completed_at=None,
+        updated_at=None,
+    )
+    session = CompleteFailureSession(event)
+    guard = AiSpendGuard(session, load_policy(env={}))
+    reservation = AiSpendReservation(
+        event_id=1,
+        user_id=1,
+        model="deepseek-v4-pro",
+        request_kind="test",
+        reserved_total_tokens=2048,
+    )
+
+    asyncio.run(
+        guard.complete(
+            reservation,
+            metadata={"prompt_tokens": 1, "completion_tokens": 2, "total_tokens": 3},
+        )
+    )
+
+    assert event.status == "failed"
+    assert session.rolled_back == 1
+    assert session.commits == 1
+    assert session.gets == 2

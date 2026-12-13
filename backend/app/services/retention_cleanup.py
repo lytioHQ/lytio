@@ -68,8 +68,9 @@ def _model_for(category: str):
 
 async def _candidate_ids(db: AsyncSession, category: str, cutoff: datetime) -> list[int]:
     model = _model_for(category)
+    timestamp_column = model.occurred_at if category == "growth_events" else model.created_at
     result = await db.execute(
-        select(model.id).where(model.created_at < cutoff).order_by(model.id.asc())
+        select(model.id).where(timestamp_column < cutoff).order_by(model.id.asc())
     )
     return list(result.scalars().all())
 
