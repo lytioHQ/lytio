@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping
 
-from sqlalchemy import case, func, select, text
+from sqlalchemy import case, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.ai_usage_event import AiUsageEvent
@@ -218,6 +218,15 @@ class AiSpendGuard:
         )
 
     @staticmethod
+    def _cost_expr():
+        # Completed requests settle at their actual/estimated cost. If usage
+        # was missing, complete() keeps the conservative reservation cost.
+        return case(
+            (AiUsageEvent.estimated_cost_micros.isnot(None), AiUsageEvent.estimated_cost_micros),
+            else_=AiUsageEvent.reserved_cost_micros,
+        )
+
+    @staticmethod
     def _cutoff(now: datetime, window_seconds: int) -> datetime:
         return now - timedelta(seconds=max(1, window_seconds))
 
@@ -242,7 +251,7 @@ class AiSpendGuard:
             .where(*conditions)
         )
         cost_result = await self.db.execute(
-            select(func.coalesce(func.sum(AiUsageEvent.reserved_cost_micros), 0))
+            select(func.coalesce(func.sum(self._cost_expr()), 0))
             .select_from(AiUsageEvent)
             .where(*conditions)
         )
@@ -431,19 +440,31 @@ class AiSpendGuard:
                 return
             price = self.policy.model_prices_micros_per_1m.get(reservation.model.lower())
             total_tokens = reservation.reserved_total_tokens
-            estimated_cost = None
+            estimated_cost = event.reserved_cost_micros
             if not usage_missing:
                 total_tokens = (prompt_tokens or 0) + (completion_tokens or 0)
-                estimated_cost = _cost_micros(price, total_tokens)
-            event.status = "completed"
-            event.prompt_tokens = prompt_tokens
-            event.completion_tokens = completion_tokens
-            event.total_tokens = total_tokens
-            event.usage_missing = usage_missing
-            event.estimated_cost_micros = estimated_cost
-            event.completed_at = datetime.now(timezone.utc)
-            event.updated_at = event.completed_at
-            await self.db.commit()
+                calculated_cost = _cost_micros(price, total_tokens)
+                if calculated_cost is not None:
+                    estimated_cost = calculated_cost
+            settled_at = datetime.now(timezone.utc)
+            transitioned = await self._transition_reserved_event(
+                event,
+                {
+                    "status": "completed",
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                    "total_tokens": total_tokens,
+                    "usage_missing": usage_missing,
+                    "estimated_cost_micros": estimated_cost,
+                    "completed_at": settled_at,
+                    "updated_at": settled_at,
+                },
+            )
+            if not transitioned:
+                logger.info(
+                    "ai_spend_settlement_skipped_not_reserved",
+                    extra={"event": "ai_spend", "user_id": reservation.user_id},
+                )
         except Exception:
             await self.db.rollback()
             logger.warning(
@@ -458,11 +479,21 @@ class AiSpendGuard:
             event = await self.db.get(AiUsageEvent, reservation.event_id)
             if event is None:
                 return
-            event.status = "failed"
-            event.usage_missing = True
-            event.completed_at = datetime.now(timezone.utc)
-            event.updated_at = event.completed_at
-            await self.db.commit()
+            settled_at = datetime.now(timezone.utc)
+            transitioned = await self._transition_reserved_event(
+                event,
+                {
+                    "status": "failed",
+                    "usage_missing": True,
+                    "completed_at": settled_at,
+                    "updated_at": settled_at,
+                },
+            )
+            if not transitioned:
+                logger.info(
+                    "ai_spend_fail_skipped_not_reserved",
+                    extra={"event": "ai_spend", "user_id": reservation.user_id},
+                )
         except Exception:
             await self.db.rollback()
             logger.warning(
@@ -470,6 +501,33 @@ class AiSpendGuard:
                 extra={"event": "ai_spend", "user_id": reservation.user_id},
                 exc_info=True,
             )
+
+    async def _transition_reserved_event(
+        self,
+        event: AiUsageEvent,
+        values: dict[str, Any],
+    ) -> bool:
+        """Atomically move a reservation out of the reserved state.
+
+        The status predicate is the concurrency boundary. A competing caller
+        that reaches this UPDATE after the first commit will match zero rows
+        and therefore cannot overwrite a terminal state.
+        """
+        result = await self.db.execute(
+            update(AiUsageEvent)
+            .where(
+                AiUsageEvent.id == event.id,
+                AiUsageEvent.status == "reserved",
+            )
+            .values(**values)
+        )
+        transitioned = bool(result.rowcount == 1)
+        if transitioned:
+            await self.db.commit()
+            await self.db.refresh(event)
+        else:
+            await self.db.rollback()
+        return transitioned
 
     @staticmethod
     def default_reserved_tokens(max_tokens: int | None, default: int) -> int:

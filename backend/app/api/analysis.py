@@ -331,8 +331,10 @@ async def analyze_sales(
             analysis_direction=payload.analysis_direction,
         )
     except ValueError as e:
+        await guard.fail(reservation)
         raise HTTPException(status_code=400, detail=str(e))
     except AiSpendDenied as exc:
+        await guard.fail(reservation)
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     except Exception as e:
         await guard.fail(reservation)
@@ -450,12 +452,14 @@ async def chat_followup(
         "max_tokens": 2048,
     }
 
+    estimated_input_tokens = _assert_chat_prompt_budget(messages)
+
     started_at = time.monotonic()
     guard, reservation = await _authorize_ai(
         db,
         user_id=user.id,
         request_kind="chat_followup",
-        reserved_tokens=2048,
+        reserved_tokens=estimated_input_tokens + CHAT_OUTPUT_RESERVED_TOKENS,
     )
 
     try:

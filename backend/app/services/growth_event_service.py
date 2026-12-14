@@ -36,6 +36,11 @@ ALLOWED_EVENT_NAMES = {
 
 _CLIENT_EVENT_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{8,100}$")
 _MAX_PROPERTIES_JSON_BYTES = 4096
+_DYNAMIC_PATH_SEGMENT_RE = re.compile(
+    r"^(?:\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{16,})$",
+    re.IGNORECASE,
+)
+_FILENAME_SEGMENT_RE = re.compile(r"\.[A-Za-z0-9]{1,10}$")
 
 
 def _dimension(value: Any, max_length: int = 120) -> str | None:
@@ -47,6 +52,23 @@ def _dimension(value: Any, max_length: int = 120) -> str | None:
     return cleaned
 
 
+def _normalize_url_path(path: str | None) -> str:
+    """Keep a diagnosable route without raw user, project or file identifiers."""
+    if not path:
+        return "/"
+    segments: list[str] = []
+    for raw_segment in path.strip("/").split("/"):
+        if not raw_segment:
+            continue
+        if _DYNAMIC_PATH_SEGMENT_RE.fullmatch(raw_segment):
+            segments.append(":id")
+        elif _FILENAME_SEGMENT_RE.search(raw_segment):
+            segments.append(":file")
+        else:
+            segments.append(raw_segment)
+    return f"/{'/'.join(segments)}" if segments else "/"
+
+
 def _safe_url(value: Any, max_length: int = 800) -> str | None:
     if not isinstance(value, str):
         return None
@@ -56,9 +78,10 @@ def _safe_url(value: Any, max_length: int = 800) -> str | None:
     parsed = urlparse(cleaned)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         return None
-    # Remove query/fragment because they can contain email addresses, tokens,
-    # workbook names or other accidentally embedded user data.
-    return f"{parsed.scheme}://{parsed.netloc}{parsed.path}"[:max_length]
+    # Strip userinfo, query and fragment. Path identifiers are normalized so a
+    # raw project, user or file name cannot leak through diagnostics.
+    netloc = parsed.netloc.rsplit("@", 1)[-1]
+    return f"{parsed.scheme}://{netloc}{_normalize_url_path(parsed.path)}"[:max_length]
 
 
 def parse_attribution(query: str) -> dict[str, str | None]:

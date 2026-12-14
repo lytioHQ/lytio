@@ -11,6 +11,7 @@ import app.models.audit_log  # noqa: F401  ensure table creation
 import app.models.analysis_job  # noqa: F401  ensure table creation
 import app.models.action_item  # noqa: F401  ensure table creation
 import app.models.action_event_outbox  # noqa: F401  ensure table creation
+import app.models.project_file_cleanup  # noqa: F401  ensure table creation
 import app.models.ai_usage_event  # noqa: F401  ensure table creation
 import app.models.business_memory  # noqa: F401  ensure table creation
 import app.models.growth_event  # noqa: F401  ensure table creation
@@ -210,8 +211,8 @@ async def ai_policy():
     return {
         "version": "1.0",
         "data_usage": "Uploaded data is NEVER used for model training.",
-        "retention": "Data is retained only while the project exists.",
-        "deletion": "Deleting a project removes all associated files and analysis data permanently.",
+        "retention": "Project data is retained while the project exists. Verification uploads and related feedback, error, growth, or audit records may be retained under Beta retention rules.",
+        "deletion": "Deleting a project removes project data, the project workbook, and analysis records. Verification uploads and some related feedback, error, growth, or audit records may be retained under Beta retention rules.",
         "privacy": "All projects are private to their owner. No cross-account access.",
         "encryption": "Files are stored securely and accessed only through authenticated APIs.",
         "ai_enabled": public_ai_status()["ai_enabled"],

@@ -55,10 +55,53 @@ def test_error_report_sanitizes_secrets_and_forbids_stack():
         }
     )
     assert payload["message"] == "Upload failed: [REDACTED] [REDACTED]"
-    assert payload["route"] == "https://www.lytio.co/project/42"
+    assert payload["route"] == "https://www.lytio.co/project/:id"
     assert "stack" not in payload
     assert "secret" not in str(payload)
     assert payload["fingerprint"]
+
+
+def test_error_report_strips_userinfo_and_normalizes_dynamic_paths():
+    payload = sanitize_error_report(
+        {
+            "category": "system",
+            "message": "Request failed",
+            "route": "https://user:pass@example.com/project/123/report.xlsx?token=secret#frag",
+        }
+    )
+    assert payload["route"] == "https://example.com/project/:id/:file"
+    assert "user" not in payload["route"]
+    assert "pass" not in payload["route"]
+    assert "secret" not in payload["route"]
+
+
+def test_error_report_normalizes_dynamic_ids_to_the_same_route():
+    first = sanitize_error_report(
+        {"category": "system", "message": "x", "route": "/project/123"}
+    )
+    second = sanitize_error_report(
+        {"category": "system", "message": "x", "route": "/project/999"}
+    )
+    assert first["route"] == second["route"] == "/project/:id"
+
+
+def test_error_report_fingerprint_uses_normalized_route():
+    first = sanitize_error_report(
+        {"category": "system", "message": "same", "route": "/project/123"}
+    )
+    second = sanitize_error_report(
+        {"category": "system", "message": "same", "route": "/project/999"}
+    )
+
+    assert first["route"] == second["route"] == "/project/:id"
+    assert first["fingerprint"] == second["fingerprint"]
+
+
+def test_error_report_preserves_static_routes():
+    payload = sanitize_error_report(
+        {"category": "system", "message": "x", "route": "/api/analysis/sales"}
+    )
+    assert payload["route"] == "/api/analysis/sales"
 
 
 def test_error_report_rejects_stack_trace():

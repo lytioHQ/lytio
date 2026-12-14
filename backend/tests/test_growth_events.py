@@ -54,6 +54,27 @@ def test_attribution_accepts_documented_dimensions_and_strips_url_content():
     assert "secret" not in json.dumps(attribution)
 
 
+def test_attribution_strips_userinfo_and_normalizes_dynamic_paths():
+    attribution = parse_attribution(
+        "referrer=https%3A%2F%2Fuser%3Apass%40example.com%2Fproject%2F123%2Freport.xlsx%3Ftoken%3Dsecret%23frag"
+    )
+    assert attribution["referrer"] == "https://example.com/project/:id/:file"
+    assert "user" not in json.dumps(attribution)
+    assert "pass" not in json.dumps(attribution)
+    assert "secret" not in json.dumps(attribution)
+
+
+def test_attribution_normalizes_dynamic_ids_to_the_same_route():
+    first = parse_attribution("referrer=https://example.com/project/123")
+    second = parse_attribution("referrer=https://example.com/project/999")
+    assert first["referrer"] == second["referrer"] == "https://example.com/project/:id"
+
+
+def test_attribution_preserves_static_routes():
+    attribution = parse_attribution("referrer=https://example.com/analysis/overview")
+    assert attribution["referrer"] == "https://example.com/analysis/overview"
+
+
 def test_demo_completion_uses_sample_data_marker_and_stable_dedup_id():
     payload = sanitize_event_payload(
         {

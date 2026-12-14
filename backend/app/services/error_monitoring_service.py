@@ -15,6 +15,28 @@ from app.models.error_report import ErrorReport
 
 VALID_CATEGORIES = {"auth", "validation", "permission", "system", "network"}
 _SECRET_RE = re.compile(r"(?i)\b(authorization\s*[=:]\s*(?:bearer\s+)?\S+|password\s*[=:]\s*\S+|token\s*[=:]\s*\S+|api[_-]?key\s*[=:]\s*\S+)")
+_DYNAMIC_PATH_SEGMENT_RE = re.compile(
+    r"^(?:\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{16,})$",
+    re.IGNORECASE,
+)
+_FILENAME_SEGMENT_RE = re.compile(r"\.[A-Za-z0-9]{1,10}$")
+
+
+def _normalize_url_path(path: str | None) -> str:
+    """Keep a diagnosable route without raw user, project or file identifiers."""
+    if not path:
+        return "/"
+    segments: list[str] = []
+    for raw_segment in path.strip("/").split("/"):
+        if not raw_segment:
+            continue
+        if _DYNAMIC_PATH_SEGMENT_RE.fullmatch(raw_segment):
+            segments.append(":id")
+        elif _FILENAME_SEGMENT_RE.search(raw_segment):
+            segments.append(":file")
+        else:
+            segments.append(raw_segment)
+    return f"/{'/'.join(segments)}" if segments else "/"
 
 
 def _safe_route(value: Any) -> str | None:
@@ -25,9 +47,11 @@ def _safe_route(value: Any) -> str | None:
         return None
     parsed = urlparse(cleaned)
     if parsed.scheme in {"http", "https"} and parsed.netloc:
-        return f"{parsed.scheme}://{parsed.netloc}{parsed.path}"[:800]
+        netloc = parsed.netloc.rsplit("@", 1)[-1]
+        return f"{parsed.scheme}://{netloc}{_normalize_url_path(parsed.path)}"[:800]
     if cleaned.startswith("/") and not cleaned.startswith("//"):
-        return cleaned.split("?", 1)[0].split("#", 1)[0][:800]
+        normalized = cleaned.split("?", 1)[0].split("#", 1)[0]
+        return _normalize_url_path(normalized)[:800]
     return None
 
 
@@ -51,12 +75,13 @@ def sanitize_error_report(payload: dict[str, Any]) -> dict[str, Any]:
         if isinstance(user_agent, str) and user_agent.strip()
         else None
     )
-    fingerprint_source = f"{category}\n{message}\n{payload.get('route') or ''}"
+    route = _safe_route(payload.get("route"))
+    fingerprint_source = f"{category}\n{message}\n{route or ''}"
     return {
         "fingerprint": hashlib.sha256(fingerprint_source.encode("utf-8")).hexdigest(),
         "category": category,
         "message": message,
-        "route": _safe_route(payload.get("route")),
+        "route": route,
         "user_agent_hash": user_agent_hash,
     }
 

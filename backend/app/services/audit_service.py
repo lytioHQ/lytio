@@ -9,7 +9,10 @@ async def log_event(
     user_id: int,
     event: str,
     project_id: int | None = None,
+    *,
+    commit: bool = True,
 ) -> None:
     entry = AuditLog(user_id=user_id, event=event, project_id=project_id)
     db.add(entry)
-    await db.commit()
+    if commit:
+        await db.commit()
