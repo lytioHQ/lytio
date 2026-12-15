@@ -81,7 +81,6 @@ export default function AdminFeedbackPage() {
         body: JSON.stringify(changes),
       });
       if (!response.ok) {
-        const detail = await response.json().catch(() => null);
         throw new Error(T("feedback.admin.statusChangeFailed"));
       }
       const updated: FeedbackRecord = await response.json();
@@ -169,7 +168,7 @@ export default function AdminFeedbackPage() {
                       </td>
                       <td className="px-3 py-4">
                         <select value={r.priority} onChange={(e) => updateFeedback(r.id, { priority: e.target.value })} className={selectClasses}>
-                          {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
+                          {PRIORITIES.map((p) => <option key={p} value={p}>{formatPriority(p)}</option>)}
                         </select>
                       </td>
                       <td className="px-3 py-4">
