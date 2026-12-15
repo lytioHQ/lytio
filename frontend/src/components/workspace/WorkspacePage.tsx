@@ -13,7 +13,7 @@ import LandingPage from "@/components/landing/LandingPage";
 import BetaBanner from "@/components/BetaBanner";
 import LanguageSelector from "@/components/LanguageSelector";
 import { Button, Card, SectionTitle } from "@/components/ui";
-import { persistUiLang, t, UILanguage } from "@/lib/i18n";
+import { isRoutedUiLang, localeHref, persistUiLang, readStoredUiLang, t, UILanguage } from "@/lib/i18n";
 import { useInitialUiLang } from "@/lib/InitialUiLangContext";
 
 interface Project {
@@ -57,13 +57,32 @@ export default function WorkspacePage({ forcedLang }: { forcedLang?: UILanguage 
   );
 
   useEffect(() => {
-    if (forcedLang) persistUiLang(forcedLang);
-  }, [forcedLang]);
+    if (forcedLang) {
+      persistUiLang(forcedLang);
+      return;
+    }
+    // History navigation can remount this page from the router cache with a
+    // stale mount-time language; re-sync from the stored preference.
+    const stored = readStoredUiLang();
+    if (stored && stored !== uiLang) {
+      setUiLang(stored);
+      persistUiLang(stored);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const T = (key: string, params?: Record<string, string | number>) => t(uiLang, key, params);
 
   function handleUiLangChange(lang: UILanguage) {
     setUiLang(lang);
     persistUiLang(lang);
+    if (
+      forcedLang &&
+      isRoutedUiLang(forcedLang) &&
+      isRoutedUiLang(lang) &&
+      lang !== forcedLang
+    ) {
+      router.push(`/${lang}`);
+    }
   }
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
@@ -218,14 +237,14 @@ export default function WorkspacePage({ forcedLang }: { forcedLang?: UILanguage 
         <BetaBanner lang={uiLang} />
         <header className="sticky top-0 z-40 border-b border-border bg-surface/92 shadow-[0_1px_12px_rgba(15,23,42,0.05)] backdrop-blur-md">
           <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3.5 md:flex-row md:items-center md:justify-between md:gap-6 md:px-6">
-            <Link href="/" className="flex min-w-0 items-center gap-2">
+            <Link href={localeHref(forcedLang, "/")} className="flex min-w-0 items-center gap-2">
               <img src={monoLogo.src} alt="Lytio" className="h-9 w-auto shrink-0 md:h-10" />
             </Link>
             <nav aria-label="Primary" className="flex min-w-0 flex-wrap items-center justify-start gap-2 md:justify-end md:gap-3">
               <LanguageSelector lang={uiLang} onChange={handleUiLangChange} />
-              <Link href="/login" className="inline-flex h-9 items-center rounded-control px-3 text-sm text-secondary transition-colors hover:bg-canvas hover:text-ink">{T("home.login")}</Link>
+              <Link href={localeHref(forcedLang, "/login")} className="inline-flex h-9 items-center rounded-control px-3 text-sm text-secondary transition-colors hover:bg-canvas hover:text-ink">{T("home.login")}</Link>
               <Link href="/admin/feedback" className="hidden h-9 items-center rounded-control px-3 text-sm text-secondary transition-colors hover:bg-canvas hover:text-ink sm:inline-flex">{T("feedback.button")}</Link>
-              <Link href="/register" className="inline-flex h-9 shrink-0 items-center rounded-control bg-ink px-4 text-sm font-medium text-white transition-colors hover:bg-ink-hover">{T("home.signup")}</Link>
+              <Link href={localeHref(forcedLang, "/register")} className="inline-flex h-9 shrink-0 items-center rounded-control bg-ink px-4 text-sm font-medium text-white transition-colors hover:bg-ink-hover">{T("home.signup")}</Link>
             </nav>
             </div>
         </header>
