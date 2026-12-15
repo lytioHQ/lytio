@@ -258,7 +258,7 @@ export default function LandingPage({ lang }: { lang: UILanguage }) {
 
               <div className="mt-8 flex flex-col gap-3 sm:flex-row">
                 <Link
-                  href="/demo"
+                  href={localeHref(lang, "/demo")}
                   className="inline-flex h-12 items-center justify-center rounded-[2px] border border-[#C89D67] bg-[#C89D67] px-7 text-sm font-semibold text-[#10243D] transition-colors hover:bg-[#D9B482] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D9B482]"
                 >
                   {T("landing.tryDemo")}
@@ -592,7 +592,7 @@ export default function LandingPage({ lang }: { lang: UILanguage }) {
               </p>
             </div>
             <Link
-              href="/demo"
+              href={localeHref(lang, "/demo")}
               className="inline-flex h-11 shrink-0 items-center justify-center rounded-[2px] border border-[#17314A] bg-[#17314A] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#25425E]"
             >
               {T("landing.tryDemo")}
@@ -668,7 +668,7 @@ export default function LandingPage({ lang }: { lang: UILanguage }) {
             </p>
           </div>
           <Link
-            href="/demo"
+            href={localeHref(lang, "/demo")}
             className="inline-flex h-12 items-center justify-center gap-3 rounded-[2px] bg-[#12263D] px-8 text-sm font-semibold text-white transition-colors hover:bg-[#213B56]"
           >
             <span>{T("landing.tryDemo")}</span>
@@ -747,7 +747,7 @@ export default function LandingPage({ lang }: { lang: UILanguage }) {
               className="flex flex-col items-start gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-6"
             >
               <Link
-                href="/demo"
+                href={localeHref(lang, "/demo")}
                 className="text-sm text-[#D7E0E4] transition-colors hover:text-white"
               >
                 {T("landing.footerDemo")}

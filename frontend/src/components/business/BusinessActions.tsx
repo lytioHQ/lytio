@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { TOKEN_KEY, apiFetch } from "@/lib/apiFetch";
-import { t, UILanguage } from "@/lib/i18n";
+import { localeHref, t, UILanguage } from "@/lib/i18n";
 import { trackGrowthEvent } from "@/lib/growthTracking";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
@@ -338,7 +338,7 @@ export default function BusinessActions({
                     {isDemo ? (
                       <span className="font-medium text-accent" title={`${item.recommendation_id ?? ""} · #${item.source_run_id}`}>{T("action.viewOriginalAnalysis")}</span>
                     ) : (
-                      <Link href={`/project/${projectId}/report/${item.source_run_id}`} className="font-medium text-accent hover:underline" title={`${item.recommendation_id ?? ""} · #${item.source_run_id}`}>
+    <Link href={localeHref(lang, `/project/${projectId}/report/${item.source_run_id}`)} className="font-medium text-accent hover:underline" title={`${item.recommendation_id ?? ""} · #${item.source_run_id}`}>
                         {T("action.viewOriginalAnalysis")}
                       </Link>
                     )}
@@ -350,7 +350,7 @@ export default function BusinessActions({
                         {isDemo ? (
                           <span className="font-medium text-accent">{T("action.viewVerification")}</span>
                         ) : (
-                          <Link href={`/project/${projectId}/verification/${item.verification_run_id}`} className="font-medium text-accent hover:underline">
+    <Link href={localeHref(lang, `/project/${projectId}/verification/${item.verification_run_id}`)} className="font-medium text-accent hover:underline">
                             {T("action.viewVerification")}
                           </Link>
                         )}

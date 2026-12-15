@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { TOKEN_KEY } from "@/lib/apiFetch";
 import { trackGrowthEvent } from "@/lib/growthTracking";
-import { UILanguage, ReportLanguage, SUPPORTED_REPORT_LANGS, getReportLang, persistUiLang } from "@/lib/i18n";
+import { swapLocalePath, UILanguage, ReportLanguage, SUPPORTED_REPORT_LANGS, getReportLang, persistUiLang } from "@/lib/i18n";
+import { useRouter } from "next/navigation";
 import { useInitialUiLang } from "@/lib/InitialUiLangContext";
 
 interface UploadResult { original_filename: string; saved_filename: string; file_size: number; status: string; }
@@ -51,7 +52,8 @@ function authHeaders(): Record<string, string> {
   return token ? { Authorization: "Bearer " + token } : {};
 }
 
-export function useAnalysisPipeline(options?: PipelineOptions) {
+export function useAnalysisPipeline(options: PipelineOptions & { forcedLang?: UILanguage } = {}) {
+  const { forcedLang } = options;
   const { projectId, analysisDirection, onComplete } = options || {};
   const [pipelineProjectId, setPipelineProjectId] = useState(projectId);
   const [status, setStatus] = useState<"loading" | "running" | "offline">("loading");
@@ -75,7 +77,13 @@ export function useAnalysisPipeline(options?: PipelineOptions) {
   const [semanticData, setSemanticData] = useState<SemanticResult | null>(null);
   const [activeIndustry, setActiveIndustry] = useState("sales");
   const initialUiLang = useInitialUiLang();
-  const [uiLang, setUiLang] = useState<UILanguage>(initialUiLang);
+  const router = useRouter();
+  const [uiLang, setUiLang] = useState<UILanguage>(forcedLang ?? initialUiLang);
+
+  useEffect(() => {
+    if (forcedLang) persistUiLang(forcedLang);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [forcedLang]);
   const [reportLang, setReportLang] = useState<ReportLanguage>(() =>
     loadSetting<ReportLanguage>("excelpilot_report_lang", "follow", (v) => v === "follow" || (SUPPORTED_REPORT_LANGS as readonly string[]).includes(v) ? (v as ReportLanguage) : null)
   );
@@ -89,7 +97,16 @@ export function useAnalysisPipeline(options?: PipelineOptions) {
       .catch(() => setStatus("offline"));
   }, [apiUrl]);
 
-  function handleUiLangChange(lang: UILanguage) { setUiLang(lang); persistUiLang(lang); }
+  function handleUiLangChange(lang: UILanguage) {
+    setUiLang(lang);
+    persistUiLang(lang);
+    if (typeof window !== "undefined") {
+      const swapped = swapLocalePath(window.location.pathname, lang);
+      if (swapped && swapped !== window.location.pathname) {
+        router.push(`${swapped}${window.location.search}`);
+      }
+    }
+  }
   function handleReportLangChange(lang: ReportLanguage) { setReportLang(lang); saveSetting("excelpilot_report_lang", lang); }
 
   function reset() {
