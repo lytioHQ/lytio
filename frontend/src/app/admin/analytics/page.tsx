@@ -55,6 +55,17 @@ interface Summary {
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 
+
+function formatAvailabilityReason(reason?: string | null): string {
+  const labels: Record<string, string> = {
+    not_configured: "该功能尚未配置", disabled: "该功能当前未启用",
+    insufficient_data: "目前数据量不足", no_data: "暂时没有可用数据",
+    unavailable: "数据服务暂时不可用", unknown: "暂时无法确定原因",
+  };
+  if (!reason) return "暂时无法确定原因";
+  return labels[reason] ?? "数据暂时不可用，请稍后再试";
+}
+
 function formatMetricName(value: string): string {
   const labels: Record<string, string> = {
     landing_view: "访问网站首页", landing_views: "访问网站首页", register: "完成注册", registered: "完成注册",
@@ -96,7 +107,7 @@ export default function AdminAnalyticsPage() {
       <header className="border-b border-border bg-surface">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-5 md:px-6">
           <div className="flex items-center gap-4">
-            <Link href="/" className="text-sm text-secondary transition-colors hover:text-ink">{T("feedback.admin.back")}</Link>
+            <Link href="/zh" className="text-sm text-secondary transition-colors hover:text-ink">{T("feedback.admin.back")}</Link>
             <h1 className="text-xl font-semibold tracking-tight text-ink md:text-2xl">{T("growth.admin.title")}</h1>
           </div>
           <div className="flex items-center gap-3">
@@ -166,8 +177,8 @@ export default function AdminAnalyticsPage() {
                   <table className="w-full min-w-[520px] text-sm">
                     <thead><tr className="border-b border-border text-left text-caption text-secondary">
                       <th className="px-5 py-3">匿名访问标识</th>
-                      <th className="px-3 py-3">Page views</th>
-                      <th className="px-5 py-3">Sessions</th>
+                      <th className="px-3 py-3">页面浏览次数</th>
+                      <th className="px-5 py-3">访问会话数</th>
                     </tr></thead>
                     <tbody>
                       {summary.access.ip_summary.map((row) => (
@@ -220,7 +231,7 @@ export default function AdminAnalyticsPage() {
             <Card>
               <div className="border-b border-border px-5 py-4"><p className="text-base font-semibold text-ink">{T("growth.admin.growth")}</p></div>
               {summary.growth.availability === "unavailable" ? (
-                <p className="px-5 py-8 text-sm text-secondary">{T("growth.admin.unavailable", { reason: summary.growth.reason || "unknown" })}</p>
+                <p className="px-5 py-8 text-sm text-secondary">{T("growth.admin.unavailable", { reason: formatAvailabilityReason(summary.growth.reason) })}</p>
               ) : (
                 <div className="grid gap-4 px-5 py-5 sm:grid-cols-3">
                   <div><p className="text-caption text-secondary">{T("growth.admin.totalEvents")}</p><p className="text-h3 text-ink">{summary.growth.total_events}</p></div>
@@ -255,7 +266,7 @@ export default function AdminAnalyticsPage() {
             <Card>
               <div className="border-b border-border px-5 py-4"><p className="text-base font-semibold text-ink">{T("growth.admin.funnel")}</p></div>
               {summary.growth.funnel?.availability === "unavailable" ? (
-                <p className="px-5 py-8 text-sm text-secondary">{T("growth.admin.unavailable", { reason: summary.growth.funnel.reason || "unknown" })}</p>
+                <p className="px-5 py-8 text-sm text-secondary">{T("growth.admin.unavailable", { reason: formatAvailabilityReason(summary.growth.funnel.reason) })}</p>
               ) : (
                 <div className="space-y-3 px-5 py-5">
                   {summary.growth.funnel?.stages?.map((stage) => (
@@ -280,7 +291,7 @@ export default function AdminAnalyticsPage() {
             <Card>
               <div className="border-b border-border px-5 py-4"><p className="text-base font-semibold text-ink">注册用户回访情况</p></div>
               {summary.growth.registered_return?.availability === "unavailable" ? (
-                <p className="px-5 py-8 text-sm text-secondary">{T("growth.admin.unavailable", { reason: summary.growth.registered_return.reason || "unknown" })}</p>
+                <p className="px-5 py-8 text-sm text-secondary">{T("growth.admin.unavailable", { reason: formatAvailabilityReason(summary.growth.registered_return.reason) })}</p>
               ) : (
                 <div className="grid gap-4 px-5 py-5 sm:grid-cols-3">
                   <div><p className="text-caption text-secondary">统计期内注册用户数</p><p className="text-h3 text-ink">{summary.growth.registered_return?.registered_users ?? "—"}</p></div>
@@ -293,7 +304,7 @@ export default function AdminAnalyticsPage() {
             <Card>
               <div className="border-b border-border px-5 py-4"><p className="text-base font-semibold text-ink">{T("growth.admin.feedback")}</p></div>
               {summary.feedback.availability === "unavailable" ? (
-                <p className="px-5 py-8 text-sm text-secondary">{T("growth.admin.unavailable", { reason: summary.feedback.reason || "unknown" })}</p>
+                <p className="px-5 py-8 text-sm text-secondary">{T("growth.admin.unavailable", { reason: formatAvailabilityReason(summary.feedback.reason) })}</p>
               ) : (
                 <div className="grid gap-4 px-5 py-5 sm:grid-cols-3">
                   <div><p className="text-caption text-secondary">{T("growth.admin.totalFeedback")}</p><p className="text-h3 text-ink">{summary.feedback.total}</p></div>
