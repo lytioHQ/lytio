@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { persistUiLang, UILanguage } from "@/lib/i18n";
+import { persistUiLang, readStoredUiLang, UILanguage } from "@/lib/i18n";
 import { useInitialUiLang } from "@/lib/InitialUiLangContext";
 
 /**
@@ -18,7 +18,18 @@ export function useUiLang(initialLang?: UILanguage) {
 
   useEffect(() => {
     if (initialLang) persistUiLang(initialLang);
-  }, [initialLang]);
+    else {
+      // Router-cache restores can resurface a stale mount-time language on
+      // history navigation; stored preference is the source of truth for
+      // locale-less pages.
+      const stored = readStoredUiLang();
+      if (stored && stored !== uiLang) {
+        setUiLang(stored);
+        persistUiLang(stored);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function handleUiLangChange(lang: UILanguage) {
     setUiLang(lang);

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/lib/AuthContext";
 import { useUiLang } from "@/lib/useUiLang";
-import { t, UILanguage } from "@/lib/i18n";
+import { localeHref, t, UILanguage } from "@/lib/i18n";
 import { Button, Card } from "@/components/ui";
 import registerLogo from "../../../../public/logo/lytio-primary-dark.svg";
 
@@ -30,7 +30,7 @@ export default function RegisterPage({ forcedLang }: { forcedLang?: UILanguage }
     setLoading(true);
     try {
       await doRegister(name, email, password);
-      router.push("/");
+      router.push(localeHref(forcedLang, "/"));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : T("auth.register.fallbackError"));
     } finally {
@@ -125,7 +125,7 @@ export default function RegisterPage({ forcedLang }: { forcedLang?: UILanguage }
 
             <p className="mt-5 text-center text-sm text-[#596877]">
               {T("auth.register.hasAccount")}{" "}
-              <Link href="/login" className="font-medium text-[#785B37] hover:underline">
+              <Link href={localeHref(forcedLang, "/login")} className="font-medium text-[#785B37] hover:underline">
                 {T("auth.register.signIn")}
               </Link>
             </p>

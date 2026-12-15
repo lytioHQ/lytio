@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect } from "react";
-import { t, UILanguage } from "@/lib/i18n";
+import { localeHref, t, UILanguage } from "@/lib/i18n";
 import { captureAttribution, trackGrowthEvent } from "@/lib/growthTracking";
 import { formatNumber } from "@/lib/formatNumber";
 import primaryDarkLogo from "../../../../public/logo/lytio-primary-dark.svg";
@@ -233,7 +233,7 @@ export default function LandingPage({ lang }: { lang: UILanguage }) {
           <div className="grid items-start gap-12 lg:grid-cols-[0.82fr_1.18fr] lg:gap-14">
             <div className="min-w-0 lg:pt-3">
               <Link
-                href="/"
+                href={localeHref(lang, "/")}
                 aria-label="Lytio"
                 className="relative isolate inline-flex items-center justify-center py-1"
               >
@@ -264,7 +264,7 @@ export default function LandingPage({ lang }: { lang: UILanguage }) {
                   {T("landing.tryDemo")}
                 </Link>
                 <Link
-                  href="/register"
+                  href={localeHref(lang, "/register")}
                   className="inline-flex h-12 items-center justify-center rounded-[2px] border border-white/25 bg-white/[0.04] px-7 text-sm font-semibold text-white transition-colors hover:border-white/40 hover:bg-white/[0.09] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
                 >
                   {T("landing.startAnalysis")}
@@ -753,13 +753,13 @@ export default function LandingPage({ lang }: { lang: UILanguage }) {
                 {T("landing.footerDemo")}
               </Link>
               <Link
-                href="/login"
+                href={localeHref(lang, "/login")}
                 className="text-sm text-[#D7E0E4] transition-colors hover:text-white"
               >
                 {T("landing.footerSignIn")}
               </Link>
               <Link
-                href="/register"
+                href={localeHref(lang, "/register")}
                 className="inline-flex h-10 items-center justify-center rounded-[2px] border border-[#C79C66] bg-[#C79C66] px-5 text-sm font-semibold text-[#10243D] transition-colors hover:bg-[#D9B482]"
               >
                 {T("landing.footerGetStarted")}

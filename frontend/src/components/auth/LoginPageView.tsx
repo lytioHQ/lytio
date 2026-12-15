@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/lib/AuthContext";
 import { useUiLang } from "@/lib/useUiLang";
-import { t, UILanguage } from "@/lib/i18n";
+import { localeHref, t, UILanguage } from "@/lib/i18n";
 import { Button, Card } from "@/components/ui";
 import { buttonBaseClasses, buttonVariantClasses } from "@/components/ui/Button";
 import primaryDarkLogo from "../../../../public/logo/lytio-primary-dark.svg";
@@ -29,7 +29,7 @@ export default function LoginPage({ forcedLang }: { forcedLang?: UILanguage }) {
     setLoading(true);
     try {
       await login(email, password);
-      router.push("/");
+      router.push(localeHref(forcedLang, "/"));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : T("auth.login.fallbackError"));
     } finally {
@@ -98,7 +98,7 @@ export default function LoginPage({ forcedLang }: { forcedLang?: UILanguage }) {
             </Card>
             <p className="mt-5 text-center text-sm text-[#596877]">
               {T("auth.login.noAccount")}{" "}
-              <Link href="/register" className="font-medium text-[#785B37] hover:underline">{T("auth.login.createOne")}</Link>
+              <Link href={localeHref(forcedLang, "/register")} className="font-medium text-[#785B37] hover:underline">{T("auth.login.createOne")}</Link>
             </p>
             <div className="mt-4 flex justify-center">
               <Link href="/demo" className={`${buttonBaseClasses} ${buttonVariantClasses["editorial-soft"]}`}>

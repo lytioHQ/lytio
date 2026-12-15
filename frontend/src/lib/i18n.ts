@@ -4451,6 +4451,47 @@ export function resolveInitialUiLang(): UILanguage {
   return "zh";
 }
 
+/**
+ * Languages that have explicit URL routes (/zh, /en + auth pages). ja/de are
+ * selector languages without dedicated routes, so locale-aware links must
+ * fall back to the base path for them.
+ */
+export function isRoutedUiLang(lang: UILanguage): lang is "zh" | "en" {
+  return lang === "zh" || lang === "en";
+}
+
+/**
+ * Build a language-aware href. URL-declared language routes win over stored
+ * preferences; base pages keep base hrefs so deep links never get rewritten.
+ */
+export function localeHref(lang: UILanguage | undefined, path: string): string {
+  if (lang && isRoutedUiLang(lang) && path.startsWith("/")) {
+    return `/${lang}${path === "/" ? "" : path}`;
+  }
+  return path;
+}
+
+/**
+ * Client-side stored preference (localStorage, then detect cookie). Returns
+ * null when nothing was stored so callers can keep their current language
+ * instead of forcing a default.
+ */
+export function readStoredUiLang(): UILanguage | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const stored = window.localStorage.getItem(UI_LANG_STORAGE_KEY);
+    if (isUILanguage(stored)) return stored;
+  } catch { /* ignore */ }
+  try {
+    const cookies = document.cookie.split(";").map((c) => c.trim());
+    const prefix = `${UI_LANG_DETECT_COOKIE}=`;
+    const raw = cookies.find((c) => c.startsWith(prefix))?.slice(prefix.length);
+    const decoded = raw ? decodeURIComponent(raw) : null;
+    if (isUILanguage(decoded)) return decoded;
+  } catch { /* ignore */ }
+  return null;
+}
+
 /** Persist a manual language choice: localStorage (source of truth) + cookie + <html lang>. */
 export function persistUiLang(lang: UILanguage): void {
   if (typeof window !== "undefined") {
