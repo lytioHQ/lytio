@@ -68,7 +68,7 @@ export default function AdminFeedbackPage() {
     } finally {
       setLoading(false);
     }
-  }, [priorityFilter, search, statusFilter, typeFilter, uiLang]);
+  }, [priorityFilter, search, statusFilter, typeFilter]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -96,7 +96,7 @@ export default function AdminFeedbackPage() {
     if (!iso) return "—";
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return iso;
-    return d.toLocaleString(localeForLang(uiLang), {
+    return d.toLocaleString("zh-CN", {
       year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
     });
   }
@@ -111,7 +111,6 @@ export default function AdminFeedbackPage() {
             <Link href="/zh" className="text-sm text-secondary transition-colors hover:text-ink">{T("feedback.admin.back")}</Link>
             <h1 className="text-xl font-semibold tracking-tight text-ink md:text-2xl">{T("feedback.admin.title")}</h1>
           </div>
-          <LanguageSelector lang={uiLang} onChange={handleUiLangChange} />
         </div>
       </header>
 
