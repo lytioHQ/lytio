@@ -108,7 +108,7 @@ export default function AdminFeedbackPage() {
       <header className="border-b border-border bg-surface">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-5 md:px-6">
           <div className="flex items-center gap-4">
-            <Link href="/" className="text-sm text-secondary transition-colors hover:text-ink">{T("feedback.admin.back")}</Link>
+            <Link href="/zh" className="text-sm text-secondary transition-colors hover:text-ink">{T("feedback.admin.back")}</Link>
             <h1 className="text-xl font-semibold tracking-tight text-ink md:text-2xl">{T("feedback.admin.title")}</h1>
           </div>
           <LanguageSelector lang={uiLang} onChange={handleUiLangChange} />
