@@ -82,7 +82,9 @@ function formatMetricName(value: string): string {
     demo_open: "打开体验演示", demo_opens: "打开体验演示", analysis_started: "开始数据分析",
     analysis_start: "开始数据分析", result_view: "查看分析结果", result_viewed: "查看分析结果",
     direct: "直接访问", organic: "自然搜索", referral: "其他网站推荐", social: "社交媒体",
-    email: "电子邮件", paid: "付费推广", demo_completed: "完成体验演示", project_created: "创建项目",\n    workbook_uploaded: "上传工作簿", action_created: "创建操作", action_executed: "执行操作",\n    verification_completed: "完成验证", product_returned: "再次使用产品",
+    email: "电子邮件", paid: "付费推广", demo_completed: "完成体验演示", project_created: "创建项目",
+    workbook_uploaded: "上传工作簿", action_created: "创建操作", action_executed: "执行操作",
+    verification_completed: "完成验证", product_returned: "再次使用产品",
   };
   const normalized = value.trim().toLowerCase();
   if (labels[normalized]) return labels[normalized];
