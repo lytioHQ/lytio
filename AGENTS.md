@@ -103,3 +103,5 @@ Next.js + TypeScript + Tailwind（frontend）；FastAPI/Python（backend）；Po
 
 ## 维护规则
 - 新决策、新坑、进度变化时更新本文件。
+
+- 已完成：2026-12-15 管理员后台简体中文改造（分支 codex/admin-console-chinese-only，待审 PR）。网站访问分析与反馈管理固定使用简体中文，不再读取/切换用户端语言；移除语言选择器；后台返回链接指向 /zh；分析指标标题、统计口径提示、来源/阶段/不可用原因映射为中文；反馈优先级映射为紧急/高/中/低；不再向管理员展示匿名 IP 哈希值，只显示序号。未改后端 API、数据库、统计口径、鉴权或用户端四语言；未合并、部署或操作生产。代码已推送到独立分支，TypeScript/build 尚待 CI 或本地验证。仓库 main 未找到 LYTIO_BETA_RELEASE_PROGRESS.md（该文档为用户本地 D: 路径文件），因此本次未能同步更新本地进度文档。
