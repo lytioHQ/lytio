@@ -80,7 +80,7 @@ function formatMetricName(value: string): string {
   const labels: Record<string, string> = {
     landing_view: "访问网站首页", landing_views: "访问网站首页", register: "完成注册", registered: "完成注册",
     demo_open: "打开体验演示", demo_opens: "打开体验演示", analysis_started: "开始数据分析",
-    analysis_start: "开始数据分析", result_view: "查看分析结果", result_viewed: "查看分析结果",
+    analysis_start: "开始数据分析", result_view: "查看分析结果", result_viewed: "查看分析结果", analysis_result_viewed: "查看分析结果",
     direct: "直接访问", organic: "自然搜索", referral: "其他网站推荐", social: "社交媒体",
     email: "电子邮件", paid: "付费推广", demo_completed: "完成体验演示", project_created: "创建项目",
     workbook_uploaded: "上传工作簿", action_created: "创建操作", action_executed: "执行操作",
@@ -287,7 +287,7 @@ export default function AdminAnalyticsPage() {
                       <span className="text-sm font-medium text-secondary">{stage.count}</span>
                     </div>
                   ))}
-                  <p className="text-caption text-secondary">{T("growth.admin.funnelConversion", { rate: summary.growth.funnel?.conversion_to_result ?? "—" })}</p>
+                  <p className="text-caption text-secondary">{T("growth.admin.funnelConversion", { rate: summary.growth.funnel?.conversion_to_result == null ? "—" : `${Math.round(summary.growth.funnel.conversion_to_result * 100)}%` })}</p>
                   {summary.growth.funnel?.conversion_rates?.map((row) => (
                     <p key={`${row.from}->${row.to}`} className="text-caption text-secondary">
                       {formatMetricName(row.from)} → {formatMetricName(row.to)}: {row.rate == null ? "—" : `${Math.round(row.rate * 100)}%`}
