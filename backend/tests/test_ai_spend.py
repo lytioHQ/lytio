@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from types import SimpleNamespace
@@ -15,6 +16,8 @@ from app.services.ai_spend import (
     AiSpendGuard,
     AiSpendReservation,
     load_policy,
+    shanghai_day_start_utc,
+    shanghai_month_start_utc,
 )
 
 
@@ -24,6 +27,9 @@ class FakeResult:
         self.rowcount = rowcount
 
     def scalar_one(self) -> Any:
+        return self.value
+
+    def first(self) -> Any:
         return self.value
 
 
@@ -108,6 +114,11 @@ def test_ai_defaults_fail_closed():
     assert policy.user_token_limit > 0
     assert policy.global_request_limit > 0
     assert policy.global_token_limit > 0
+    # Without explicit pricing/budget configuration the policy must stay
+    # fail-closed: no budgets means authorize() refuses to meter for free.
+    assert policy.user_daily_budget_micros is None
+    assert policy.global_daily_budget_micros is None
+    assert policy.global_monthly_budget_micros is None
 
 
 def test_invalid_ai_enabled_fails_closed():
@@ -138,7 +149,7 @@ def test_usage_metadata_without_tokens_is_not_fabricated():
     ) == (3, 5)
 
 
-def test_global_cost_budget_requires_model_price():
+def test_model_price_missing_fails_closed_when_enabled():
     policy = load_policy(
         env={
             "AI_ENABLED": "true",
@@ -157,15 +168,19 @@ def test_global_cost_budget_requires_model_price():
                 reserved_tokens=100,
             )
         )
-    assert catcher.reason == "budget_pricing_unavailable"
+    assert catcher.reason == "model_price_missing"
 
 
 def test_user_token_budget_fails_closed_at_boundary():
     policy = load_policy(
         env={
             "AI_ENABLED": "true",
+            "AI_MODEL_PRICES_USD_PER_1M_TOKENS": '{"deepseek-v4-pro": "1.00"}',
             "AI_USER_TOKEN_LIMIT": "1000",
             "AI_GLOBAL_TOKEN_LIMIT": "1000",
+            "AI_USER_DAILY_BUDGET_USD": "1.00",
+            "AI_GLOBAL_DAILY_BUDGET_USD": "5.00",
+            "AI_GLOBAL_MONTHLY_BUDGET_USD": "30.00",
         }
     )
     session = FakeSession([0] * 10)
@@ -533,3 +548,190 @@ def test_fail_does_not_override_completed_event():
     assert event.estimated_cost_micros == 123
     assert session.commits == 0
     assert session.rolled_back == 1
+
+
+def test_budget_not_configured_fails_closed_when_enabled():
+    policy = load_policy(
+        env={
+            "AI_ENABLED": "true",
+            "AI_MODEL_PRICES_USD_PER_1M_TOKENS": '{"deepseek-v4-pro": "1.00"}',
+        }
+    )
+    session = FakeSession([0] * 12)
+    guard = AiSpendGuard(session, policy)
+    with raise_denied() as catcher:
+        asyncio.run(
+            guard.authorize(
+                user_id=1,
+                model="deepseek-v4-pro",
+                request_kind="test",
+                reserved_tokens=100,
+            )
+        )
+    assert catcher.reason == "budget_not_configured"
+
+
+def test_user_daily_budget_hard_cap():
+    policy = load_policy(
+        env={
+            "AI_ENABLED": "true",
+            "AI_MODEL_PRICES_USD_PER_1M_TOKENS": '{"deepseek-v4-pro": "1.00"}',
+            "AI_USER_DAILY_BUDGET_USD": "1.00",
+            "AI_GLOBAL_DAILY_BUDGET_USD": "5.00",
+            "AI_GLOBAL_MONTHLY_BUDGET_USD": "30.00",
+        }
+    )
+    session = FakeSession([0] * 12)
+    guard = AiSpendGuard(session, policy)
+
+    async def window_cost(*, user_id: int | None, since: Any) -> int:
+        # User window is at the daily cap; global windows stay at zero.
+        return 999_999 if user_id is not None else 0
+
+    guard._window_cost = window_cost  # type: ignore[method-assign]
+    with raise_denied() as catcher:
+        asyncio.run(
+            guard.authorize(
+                user_id=1,
+                model="deepseek-v4-pro",
+                request_kind="test",
+                reserved_tokens=100,
+            )
+        )
+    assert catcher.reason == "user_daily_budget"
+
+
+def test_global_daily_budget_hard_cap():
+    policy = load_policy(
+        env={
+            "AI_ENABLED": "true",
+            "AI_MODEL_PRICES_USD_PER_1M_TOKENS": '{"deepseek-v4-pro": "1.00"}',
+            "AI_USER_DAILY_BUDGET_USD": "1.00",
+            "AI_GLOBAL_DAILY_BUDGET_USD": "5.00",
+            "AI_GLOBAL_MONTHLY_BUDGET_USD": "30.00",
+        }
+    )
+    session = FakeSession([0] * 12)
+    guard = AiSpendGuard(session, policy)
+
+    async def window_cost(*, user_id: int | None, since: Any) -> int:
+        # Global window is at the daily cap; the user's own window is clean.
+        return 5_000_000 if user_id is None else 0
+
+    guard._window_cost = window_cost  # type: ignore[method-assign]
+    with raise_denied() as catcher:
+        asyncio.run(
+            guard.authorize(
+                user_id=1,
+                model="deepseek-v4-pro",
+                request_kind="test",
+                reserved_tokens=100,
+            )
+        )
+    assert catcher.reason == "global_daily_budget"
+
+
+def test_global_monthly_budget_hard_cap():
+    policy = load_policy(
+        env={
+            "AI_ENABLED": "true",
+            "AI_MODEL_PRICES_USD_PER_1M_TOKENS": '{"deepseek-v4-pro": "1.00"}',
+            "AI_USER_DAILY_BUDGET_USD": "1.00",
+            "AI_GLOBAL_DAILY_BUDGET_USD": "5.00",
+            "AI_GLOBAL_MONTHLY_BUDGET_USD": "30.00",
+        }
+    )
+    session = FakeSession([0] * 12)
+    guard = AiSpendGuard(session, policy)
+    now = datetime.now(timezone.utc)
+    day_start = shanghai_day_start_utc(now)
+    month_start = shanghai_month_start_utc(now)
+
+    async def window_cost(*, user_id: int | None, since: Any) -> int:
+        # Only the monthly window is exhausted; daily windows stay clean.
+        return 30_000_000 if since == month_start else 0
+
+    guard._window_cost = window_cost  # type: ignore[method-assign]
+    assert day_start is not None
+    with raise_denied() as catcher:
+        asyncio.run(
+            guard.authorize(
+                user_id=1,
+                model="deepseek-v4-pro",
+                request_kind="test",
+                reserved_tokens=100,
+            )
+        )
+    assert catcher.reason == "global_monthly_budget"
+
+
+def test_shanghai_budget_windows():
+    # 20:30 Shanghai == 12:30 UTC on the same day; day and month start at
+    # midnight / the 1st in Shanghai, expressed back in UTC.
+    now = datetime(2026, 12, 15, 20, 30, 0, tzinfo=timezone(timedelta(hours=8)))
+    assert shanghai_day_start_utc(now) == datetime(2026, 12, 14, 16, 0, 0, tzinfo=timezone.utc)
+    assert shanghai_month_start_utc(now) == datetime(2026, 11, 30, 16, 0, 0, tzinfo=timezone.utc)
+    # 00:30 Shanghai == 16:30 UTC on the previous UTC day; the Shanghai day
+    # has already rolled over, so the day start is 16:00 UTC the day before.
+    early = datetime(2026, 12, 15, 0, 30, 0, tzinfo=timezone(timedelta(hours=8)))
+    assert shanghai_day_start_utc(early) == datetime(2026, 12, 14, 16, 0, 0, tzinfo=timezone.utc)
+
+
+def test_user_ai_paused_denied():
+    policy = load_policy(
+        env={
+            "AI_ENABLED": "true",
+            "AI_MODEL_PRICES_USD_PER_1M_TOKENS": '{"deepseek-v4-pro": "1.00"}',
+            "AI_USER_DAILY_BUDGET_USD": "1.00",
+            "AI_GLOBAL_DAILY_BUDGET_USD": "5.00",
+            "AI_GLOBAL_MONTHLY_BUDGET_USD": "30.00",
+        }
+    )
+    session = FakeSession([0] * 12)
+    guard = AiSpendGuard(session, policy)
+    paused_at = datetime.now(timezone.utc)
+
+    async def controls(_user_id: int):
+        return (None, paused_at)
+
+    guard._user_controls = controls  # type: ignore[method-assign]
+    with raise_denied() as catcher:
+        asyncio.run(
+            guard.authorize(
+                user_id=1,
+                model="deepseek-v4-pro",
+                request_kind="test",
+                reserved_tokens=100,
+            )
+        )
+    assert catcher.reason == "user_ai_paused"
+
+
+def test_account_banned_denied():
+    policy = load_policy(
+        env={
+            "AI_ENABLED": "true",
+            "AI_MODEL_PRICES_USD_PER_1M_TOKENS": '{"deepseek-v4-pro": "1.00"}',
+            "AI_USER_DAILY_BUDGET_USD": "1.00",
+            "AI_GLOBAL_DAILY_BUDGET_USD": "5.00",
+            "AI_GLOBAL_MONTHLY_BUDGET_USD": "30.00",
+        }
+    )
+    session = FakeSession([0] * 12)
+    guard = AiSpendGuard(session, policy)
+    banned_at = datetime.now(timezone.utc)
+
+    async def controls(_user_id: int):
+        return (banned_at, None)
+
+    guard._user_controls = controls  # type: ignore[method-assign]
+    with raise_denied() as catcher:
+        asyncio.run(
+            guard.authorize(
+                user_id=1,
+                model="deepseek-v4-pro",
+                request_kind="test",
+                reserved_tokens=100,
+            )
+        )
+    assert catcher.reason == "account_banned"

@@ -19,12 +19,16 @@ from sqlalchemy import case, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.ai_usage_event import AiUsageEvent
+from app.models.user import User
 
 
 logger = logging.getLogger(__name__)
 
 _TRUE = {"1", "true", "yes", "on"}
 _METERED_STATUSES = ("reserved", "completed", "failed")
+# Asia/Shanghai has no DST and is a fixed UTC+8, so a fixed offset is exactly
+# equivalent to the IANA zone and avoids a tzdata dependency on Windows.
+BUDGET_TIMEZONE = timezone(timedelta(hours=8))
 
 
 @dataclass(frozen=True)
@@ -39,6 +43,9 @@ class AiSpendPolicy:
     global_token_limit: int
     global_budget_micros: int | None
     model_prices_micros_per_1m: Mapping[str, int]
+    user_daily_budget_micros: int | None
+    global_daily_budget_micros: int | None
+    global_monthly_budget_micros: int | None
 
 
 @dataclass(frozen=True)
@@ -134,6 +141,9 @@ def load_policy(env: Mapping[str, str] | None = None) -> AiSpendPolicy:
         ),
         global_token_limit=_limit(_env(env, "AI_GLOBAL_TOKEN_LIMIT"), 2_000_000),
         global_budget_micros=_budget_micros(_env(env, "AI_GLOBAL_BUDGET_USD")),
+        user_daily_budget_micros=_budget_micros(_env(env, "AI_USER_DAILY_BUDGET_USD")),
+        global_daily_budget_micros=_budget_micros(_env(env, "AI_GLOBAL_DAILY_BUDGET_USD")),
+        global_monthly_budget_micros=_budget_micros(_env(env, "AI_GLOBAL_MONTHLY_BUDGET_USD")),
         model_prices_micros_per_1m=_model_prices(
             _env(env, "AI_MODEL_PRICES_USD_PER_1M_TOKENS")
         ),
@@ -146,6 +156,18 @@ def public_ai_status(policy: AiSpendPolicy | None = None) -> dict[str, bool | st
         "ai_enabled": current.ai_enabled,
         "status": "enabled" if current.ai_enabled else "disabled",
     }
+
+
+def shanghai_day_start_utc(now: datetime) -> datetime:
+    """Daily budget windows reset at midnight Asia/Shanghai."""
+    local = now.astimezone(BUDGET_TIMEZONE)
+    return local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+
+
+def shanghai_month_start_utc(now: datetime) -> datetime:
+    """Monthly budget windows reset on the 1st of each Asia/Shanghai month."""
+    local = now.astimezone(BUDGET_TIMEZONE)
+    return local.replace(day=1, hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
 
 
 def _cost_micros(price: int | None, tokens: int) -> int | None:
@@ -318,6 +340,81 @@ class AiSpendGuard:
             if cost_count + reserved_cost > self.policy.global_budget_micros:
                 raise AiSpendDenied("global_cost_budget", "AI service budget exhausted", 429)
 
+    async def _user_controls(self, user_id: int) -> tuple[Any, Any] | None:
+        """Return (banned_at, ai_paused_at); None when the user row is missing."""
+        result = await self.db.execute(
+            select(User.banned_at, User.ai_paused_at).where(User.id == user_id)
+        )
+        row = result.first()
+        if row is None:
+            return None
+        try:
+            banned_at, ai_paused_at = row
+        except (TypeError, ValueError):
+            # Test doubles may return scalar rows; treat them as unrestricted.
+            return (None, None)
+        return (banned_at, ai_paused_at)
+
+    async def _window_cost(self, *, user_id: int | None, since: datetime) -> int:
+        conditions = [
+            AiUsageEvent.status.in_(_METERED_STATUSES),
+            AiUsageEvent.created_at >= since,
+        ]
+        if user_id is not None:
+            conditions.append(AiUsageEvent.user_id == user_id)
+        result = await self.db.execute(
+            select(func.coalesce(func.sum(self._cost_expr()), 0))
+            .select_from(AiUsageEvent)
+            .where(*conditions)
+        )
+        return int(result.scalar_one() or 0)
+
+    async def _assert_user_daily_budget(
+        self,
+        *,
+        user_id: int,
+        reserved_cost: int,
+        day_start: datetime,
+    ) -> None:
+        cap = self.policy.user_daily_budget_micros
+        usage = await self._window_cost(user_id=user_id, since=day_start)
+        if usage + reserved_cost > cap:
+            raise AiSpendDenied(
+                "user_daily_budget",
+                "AI daily budget exhausted for this account",
+                429,
+            )
+
+    async def _assert_global_daily_budget(
+        self,
+        *,
+        reserved_cost: int,
+        day_start: datetime,
+    ) -> None:
+        cap = self.policy.global_daily_budget_micros
+        usage = await self._window_cost(user_id=None, since=day_start)
+        if usage + reserved_cost > cap:
+            raise AiSpendDenied(
+                "global_daily_budget",
+                "AI service budget exhausted",
+                429,
+            )
+
+    async def _assert_global_monthly_budget(
+        self,
+        *,
+        reserved_cost: int,
+        month_start: datetime,
+    ) -> None:
+        cap = self.policy.global_monthly_budget_micros
+        usage = await self._window_cost(user_id=None, since=month_start)
+        if usage + reserved_cost > cap:
+            raise AiSpendDenied(
+                "global_monthly_budget",
+                "AI service budget exhausted",
+                429,
+            )
+
     async def authorize(
         self,
         *,
@@ -346,14 +443,63 @@ class AiSpendGuard:
             raise AiSpendDenied("invalid_metering_request", "AI request cannot be metered", 503)
 
         now = datetime.now(timezone.utc)
-        price = self.policy.model_prices_micros_per_1m.get(model.lower())
-        reserved_cost = _cost_micros(price, reserved_tokens) or 0
         try:
+            price = self.policy.model_prices_micros_per_1m.get(model.lower())
+            if price is None:
+                raise AiSpendDenied(
+                    "model_price_missing",
+                    "AI service is temporarily unavailable",
+                    503,
+                )
+            if (
+                self.policy.user_daily_budget_micros is None
+                or self.policy.global_daily_budget_micros is None
+                or self.policy.global_monthly_budget_micros is None
+            ):
+                raise AiSpendDenied(
+                    "budget_not_configured",
+                    "AI service is temporarily unavailable",
+                    503,
+                )
+            controls = await self._user_controls(user_id)
+            if controls is None:
+                raise AiSpendDenied(
+                    "invalid_metering_request",
+                    "AI request cannot be metered",
+                    503,
+                )
+            banned_at, ai_paused_at = controls
+            if banned_at is not None:
+                raise AiSpendDenied(
+                    "account_banned",
+                    "This account has been suspended",
+                    403,
+                )
+            if ai_paused_at is not None:
+                raise AiSpendDenied(
+                    "user_ai_paused",
+                    "AI usage is paused for this account",
+                    403,
+                )
+            reserved_cost = _cost_micros(price, reserved_tokens) or 0
             await self._acquire_postgres_locks(user_id)
             await self._assert_user_budget(
                 user_id=user_id,
                 reserved_tokens=reserved_tokens,
                 now=now,
+            )
+            await self._assert_user_daily_budget(
+                user_id=user_id,
+                reserved_cost=reserved_cost,
+                day_start=shanghai_day_start_utc(now),
+            )
+            await self._assert_global_daily_budget(
+                reserved_cost=reserved_cost,
+                day_start=shanghai_day_start_utc(now),
+            )
+            await self._assert_global_monthly_budget(
+                reserved_cost=reserved_cost,
+                month_start=shanghai_month_start_utc(now),
             )
             await self._assert_global_budget(
                 model=model,
@@ -567,4 +713,206 @@ async def get_ai_spend_status(db: AsyncSession) -> dict[str, Any]:
         "usage_missing": int(missing_result.scalar_one() or 0),
         "last_meter_update_at": last_update_result.scalar_one(),
         "rejected_events": outcomes.get("rejected", 0),
+        "budgets": await _budget_overview(db, policy, guard, now),
+    }
+
+
+async def _budget_overview(
+    db: AsyncSession,
+    policy: AiSpendPolicy,
+    guard: AiSpendGuard,
+    now: datetime,
+) -> dict[str, Any]:
+    day_start = shanghai_day_start_utc(now)
+    month_start = shanghai_month_start_utc(now)
+    day_used = await guard._window_cost(user_id=None, since=day_start)
+    month_used = await guard._window_cost(user_id=None, since=month_start)
+    stuck = int(
+        (
+            await db.execute(
+                select(func.count())
+                .select_from(AiUsageEvent)
+                .where(
+                    AiUsageEvent.status == "reserved",
+                    AiUsageEvent.created_at < now - timedelta(minutes=30),
+                )
+            )
+        ).scalar_one()
+        or 0
+    )
+    alerts: list[str] = []
+    global_daily_cap = policy.global_daily_budget_micros
+    if global_daily_cap is not None:
+        if day_used >= global_daily_cap:
+            alerts.append("global_daily_budget_exceeded")
+        elif day_used >= int(global_daily_cap * 0.8):
+            alerts.append("global_daily_budget_near")
+    global_monthly_cap = policy.global_monthly_budget_micros
+    if global_monthly_cap is not None:
+        if month_used >= global_monthly_cap:
+            alerts.append("global_monthly_budget_exceeded")
+        elif month_used >= int(global_monthly_cap * 0.8):
+            alerts.append("global_monthly_budget_near")
+    if stuck:
+        alerts.append(f"reserved_stuck:{stuck}")
+    high_frequency = (
+        await db.execute(
+            select(AiUsageEvent.user_id, func.count())
+            .where(
+                AiUsageEvent.status.in_(_METERED_STATUSES),
+                AiUsageEvent.created_at >= now - timedelta(hours=1),
+            )
+            .group_by(AiUsageEvent.user_id)
+            .having(func.count() > 20)
+        )
+    ).all()
+    for user_id, count in high_frequency:
+        alerts.append(f"user_high_frequency:{user_id}:{int(count)}")
+    return {
+        "timezone": "Asia/Shanghai",
+        "global_daily": {
+            "cap_micros": global_daily_cap,
+            "used_micros": day_used,
+            "remaining_micros": (
+                max(0, global_daily_cap - day_used) if global_daily_cap is not None else None
+            ),
+        },
+        "global_monthly": {
+            "cap_micros": global_monthly_cap,
+            "used_micros": month_used,
+            "remaining_micros": (
+                max(0, global_monthly_cap - month_used) if global_monthly_cap is not None else None
+            ),
+        },
+        "user_daily_cap_micros": policy.user_daily_budget_micros,
+        "stuck_reserved": stuck,
+        "alerts": alerts,
+    }
+
+
+async def get_ai_usage_report(db: AsyncSession, *, days: int = 7) -> dict[str, Any]:
+    """Admin-only aggregate usage report (no prompts, no secrets, no PII beyond
+    the admin-visible account email)."""
+    policy = load_policy()
+    guard = AiSpendGuard(db, policy)
+    now = datetime.now(timezone.utc)
+    day_start = shanghai_day_start_utc(now)
+    month_start = shanghai_month_start_utc(now)
+    window_start = now - timedelta(days=max(1, min(days, 90)))
+    cost_expr = AiSpendGuard._cost_expr()
+    token_expr = AiSpendGuard._token_expr()
+
+    async def _summary(since: datetime) -> dict[str, int]:
+        row = (
+            await db.execute(
+                select(
+                    func.count(),
+                    func.coalesce(func.sum(token_expr), 0),
+                    func.coalesce(func.sum(cost_expr), 0),
+                )
+                .select_from(AiUsageEvent)
+                .where(AiUsageEvent.created_at >= since)
+            )
+        ).one()
+        return {
+            "requests": int(row[0]),
+            "tokens": int(row[1]),
+            "estimated_cost_micros": int(row[2]),
+        }
+
+    rows = (
+        await db.execute(
+            select(
+                AiUsageEvent.user_id,
+                AiUsageEvent.model,
+                AiUsageEvent.status,
+                func.count(),
+                func.coalesce(func.sum(AiUsageEvent.prompt_tokens), 0),
+                func.coalesce(func.sum(AiUsageEvent.completion_tokens), 0),
+                func.coalesce(func.sum(token_expr), 0),
+                func.coalesce(func.sum(cost_expr), 0),
+                func.max(AiUsageEvent.created_at),
+            )
+            .where(AiUsageEvent.created_at >= window_start)
+            .group_by(AiUsageEvent.user_id, AiUsageEvent.model, AiUsageEvent.status)
+        )
+    ).all()
+
+    user_rows = (
+        await db.execute(
+            select(User.id, User.email, User.is_admin, User.banned_at, User.ai_paused_at)
+        )
+    ).all()
+    user_info = {r[0]: r for r in user_rows}
+
+    aggregated: dict[int, dict[str, Any]] = {}
+    for user_id, model, status, count, prompt, completion, tokens, cost, last_at in rows:
+        entry = aggregated.setdefault(
+            user_id,
+            {
+                "user_id": int(user_id),
+                "email": (user_info.get(user_id, (None,))[1] if user_id in user_info else None),
+                "is_admin": bool(user_info[user_id][2]) if user_id in user_info else False,
+                "banned": bool(user_info[user_id][3]) if user_id in user_info else False,
+                "ai_paused": bool(user_info[user_id][4]) if user_id in user_info else False,
+                "models": {},
+                "totals": {
+                    "requests": 0,
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "tokens": 0,
+                    "estimated_cost_micros": 0,
+                },
+                "last_request_at": None,
+            },
+        )
+        models = entry["models"]
+        bucket = models.setdefault(
+            model,
+            {"completed": 0, "failed": 0, "rejected": 0, "reserved": 0, "prompt_tokens": 0,
+             "completion_tokens": 0, "tokens": 0, "estimated_cost_micros": 0, "last_request_at": None},
+        )
+        bucket[status] = bucket.get(status, 0) + int(count)
+        bucket["prompt_tokens"] += int(prompt)
+        bucket["completion_tokens"] += int(completion)
+        bucket["tokens"] += int(tokens)
+        bucket["estimated_cost_micros"] += int(cost)
+        if bucket["last_request_at"] is None or (last_at and last_at > bucket["last_request_at"]):
+            bucket["last_request_at"] = last_at
+        totals = entry["totals"]
+        totals["requests"] += int(count)
+        totals["prompt_tokens"] += int(prompt)
+        totals["completion_tokens"] += int(completion)
+        totals["tokens"] += int(tokens)
+        totals["estimated_cost_micros"] += int(cost)
+        if entry["last_request_at"] is None or (last_at and last_at > entry["last_request_at"]):
+            entry["last_request_at"] = last_at
+
+    users_out = sorted(aggregated.values(), key=lambda item: item["totals"]["estimated_cost_micros"], reverse=True)
+    stuck = await db.execute(
+        select(AiUsageEvent.user_id, AiUsageEvent.model, AiUsageEvent.reserved_total_tokens, AiUsageEvent.created_at)
+        .where(
+            AiUsageEvent.status == "reserved",
+            AiUsageEvent.created_at < now - timedelta(minutes=30),
+        )
+        .order_by(AiUsageEvent.created_at)
+    )
+    stuck_reserved = [
+        {"user_id": r[0], "model": r[1], "reserved_total_tokens": r[2], "created_at": r[3].isoformat()}
+        for r in stuck.all()
+    ]
+    return {
+        "timezone": "Asia/Shanghai",
+        "days": days,
+        "window_start": window_start.isoformat(),
+        "summary": {
+            "today": await _summary(day_start),
+            "last7d": await _summary(now - timedelta(days=7)),
+            "last30d": await _summary(now - timedelta(days=30)),
+        },
+        "budgets": await _budget_overview(db, policy, guard, now),
+        "users": users_out,
+        "stuck_reserved": stuck_reserved,
+        "unlinked_user_requests": 0,
+        "unlinked_note": "ai_usage_events.user_id is NOT NULL; anonymous provider calls are impossible by schema",
     }

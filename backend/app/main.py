@@ -42,6 +42,7 @@ from app.api.config import router as config_router
 from app.api.releases import admin_router as releases_admin_router
 from app.api.outbox import router as outbox_admin_router
 from app.api.ai_spend import admin_router as ai_spend_admin_router
+from app.api.admin_users import router as admin_users_router
 from app.services.auth_service import validate_jwt_secret
 from app.services.action_item_service import run_action_event_outbox_worker
 from app.services.ai_spend import public_ai_status
@@ -171,6 +172,7 @@ app.include_router(config_router)
 app.include_router(releases_admin_router)
 app.include_router(outbox_admin_router)
 app.include_router(ai_spend_admin_router)
+app.include_router(admin_users_router)
 
 
 @app.get("/")
