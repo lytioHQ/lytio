@@ -72,7 +72,7 @@ function formatMetricName(value: string): string {
     demo_open: "打开体验演示", demo_opens: "打开体验演示", analysis_started: "开始数据分析",
     analysis_start: "开始数据分析", result_view: "查看分析结果", result_viewed: "查看分析结果",
     direct: "直接访问", organic: "自然搜索", referral: "其他网站推荐", social: "社交媒体",
-    email: "电子邮件", paid: "付费推广",
+    email: "电子邮件", paid: "付费推广", demo_completed: "完成体验演示", project_created: "创建项目",\n    workbook_uploaded: "上传工作簿", action_created: "创建操作", action_executed: "执行操作",\n    verification_completed: "完成验证", product_returned: "再次使用产品",
   };
   const normalized = value.trim().toLowerCase();
   if (labels[normalized]) return labels[normalized];
@@ -98,7 +98,7 @@ export default function AdminAnalyticsPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : T("feedback.admin.error"));
     } finally { setLoading(false); }
-  }, [uiLang, range]);
+  }, [range]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -139,7 +139,7 @@ export default function AdminAnalyticsPage() {
                   <div className="grid gap-4 px-5 py-5 sm:grid-cols-5">
                     <div><p className="text-caption text-secondary">页面浏览次数</p><p className="text-h3 text-ink">{summary.access?.summary?.total_page_views ?? "—"}</p></div>
                     <div><p className="text-caption text-secondary">访问会话数</p><p className="text-h3 text-ink">{summary.access?.summary?.sessions ?? "—"}</p></div>
-                    <div><p className="text-caption text-secondary">不同访问来源数</p><p className="text-h3 text-ink">{summary.access?.summary?.unique_ips ?? "—"}</p></div>
+                    <div><p className="text-caption text-secondary">匿名网络来源标识数</p><p className="text-h3 text-ink">{summary.access?.summary?.unique_ips ?? "—"}</p></div>
                     <div><p className="text-caption text-secondary">未登录访客标识数</p><p className="text-h3 text-ink">{summary.access?.summary?.anonymous_ids ?? "—"}</p></div>
                     <div><p className="text-caption text-secondary">登录用户数</p><p className="text-h3 text-ink">{summary.access?.summary?.authenticated_users ?? "—"}</p></div>
                   </div>
@@ -150,7 +150,7 @@ export default function AdminAnalyticsPage() {
                         <thead><tr className="border-b border-border text-left text-caption text-secondary">
                           <th className="px-5 py-3">日期</th>
                           <th className="px-3 py-3">页面浏览次数</th>
-                          <th className="px-3 py-3">不同访问来源数</th>
+                          <th className="px-3 py-3">匿名网络来源标识数</th>
                           <th className="px-5 py-3">访问会话数</th>
                         </tr></thead>
                         <tbody>
@@ -176,7 +176,7 @@ export default function AdminAnalyticsPage() {
                 <div className="overflow-x-auto border-t border-border">
                   <table className="w-full min-w-[520px] text-sm">
                     <thead><tr className="border-b border-border text-left text-caption text-secondary">
-                      <th className="px-5 py-3">匿名访问标识</th>
+                      <th className="px-5 py-3">匿名网络来源标识</th>
                       <th className="px-3 py-3">页面浏览次数</th>
                       <th className="px-5 py-3">访问会话数</th>
                     </tr></thead>
