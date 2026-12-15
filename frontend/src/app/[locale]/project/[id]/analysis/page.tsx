@@ -139,7 +139,7 @@ export default function AnalysisPage() {
     const params = new URLSearchParams();
     if (direction) params.set("direction", direction);
     params.set("job_id", key);
-    router.replace(`/project/${id}/analysis?${params.toString()}`, { scroll: false });
+  router.replace(`${localeHref(locale as UILanguage, `/project/${id}/analysis`)}?${params.toString()}`, { scroll: false });
   }, [jobFlow.job, direction, id, router]);
 
   const job = jobFlow.job;
@@ -203,7 +203,7 @@ export default function AnalysisPage() {
             <h1 className="mt-6 text-h1 text-ink">{T("projAnalysis.alreadyComplete")}</h1>
             <p className="mx-auto mt-2 max-w-[480px] text-body leading-relaxed text-secondary">{T("projAnalysis.alreadyCompleteDesc")}</p>
             <div className="mt-8 flex justify-center">
-              <Link href={`/project/${id}/executive`} className={`${PRIMARY_LINK} px-8`}>
+              <Link href={localeHref(locale as UILanguage, `/project/${id}/executive`)} className={`${PRIMARY_LINK} px-8`}>
                 {T("projAnalysis.viewFullReport")}
               </Link>
             </div>
@@ -252,7 +252,7 @@ export default function AnalysisPage() {
             <h1 className="mt-6 text-h1 text-ink">{T("analysis.error.alreadyDone")}</h1>
             <div className="mt-8 flex justify-center gap-3">
               <Button variant="secondary" onClick={() => router.push(localeHref(locale as UILanguage, "/project/" + id))}>{T("projAnalysis.backProject")}</Button>
-              <Link href={`/project/${id}/executive`} className={`${PRIMARY_LINK} px-8`}>
+              <Link href={localeHref(locale as UILanguage, `/project/${id}/executive`)} className={`${PRIMARY_LINK} px-8`}>
                 {T("projAnalysis.viewFullReport")}
               </Link>
             </div>
@@ -271,7 +271,7 @@ export default function AnalysisPage() {
             <h1 className="mt-6 text-h1 text-ink">{T("projAnalysis.complete")}</h1>
             <p className="mx-auto mt-2 max-w-[480px] text-body leading-relaxed text-secondary">{T("projAnalysis.completeDesc")}</p>
             <div className="mt-8 flex justify-center">
-              <Link href={`/project/${id}/executive`} className={`${PRIMARY_LINK} px-8`}>
+              <Link href={localeHref(locale as UILanguage, `/project/${id}/executive`)} className={`${PRIMARY_LINK} px-8`}>
                 {T("projAnalysis.viewFullReport")}
               </Link>
             </div>

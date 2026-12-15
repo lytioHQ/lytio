@@ -73,7 +73,7 @@ export default function ReportPage() {
       <header className="border-b border-border bg-surface">
         <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-6 sm:flex-row sm:items-center sm:justify-between md:px-6">
           <div>
-            <Link href={`/project/${id}`} className={BACK_LINK}>{T("report.backProject")}</Link>
+            <Link href={localeHref(locale as UILanguage, `/project/${id}`)} className={BACK_LINK}>{T("report.backProject")}</Link>
             <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink md:text-2xl">{T("reportPage.historical")}</h1>
             <p className="mt-0.5 text-sm text-secondary">{dateStr}</p>
           </div>

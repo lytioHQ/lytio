@@ -162,7 +162,7 @@ export default function VerificationReportPage() {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-canvas">
         <p className="text-sm text-secondary">{T("verifyReport.notFound")}</p>
-        <Link href={`/project/${id}`} className="inline-flex h-9 items-center rounded-control border border-border bg-surface px-4 text-sm text-ink hover:bg-canvas">{T("nav.backDashboard")}</Link>
+            <Link href={localeHref(locale as UILanguage, `/project/${id}`)} className="inline-flex h-9 items-center rounded-control border border-border bg-surface px-4 text-sm text-ink hover:bg-canvas">{T("nav.backDashboard")}</Link>
       </main>
     );
   }
@@ -182,7 +182,7 @@ export default function VerificationReportPage() {
       <header className="sticky top-0 z-10 border-b border-border bg-surface/95 backdrop-blur print:static print:border-none">
         <div className="mx-auto max-w-4xl px-4 py-3 md:px-6">
           <div className="flex items-center justify-between gap-4">
-            <Link href={`/project/${id}`} className="inline-flex items-center gap-2 text-sm font-medium text-secondary transition-colors hover:text-ink">
+          <Link href={localeHref(locale as UILanguage, `/project/${id}`)} className="inline-flex items-center gap-2 text-sm font-medium text-secondary transition-colors hover:text-ink">
               <span aria-hidden>{"\u2190"}</span>{T("nav.backDashboard")}
             </Link>
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">Lytio Verification Report</p>

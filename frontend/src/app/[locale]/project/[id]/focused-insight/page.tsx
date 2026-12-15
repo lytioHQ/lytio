@@ -98,7 +98,7 @@ export default function FocusedInsightPage() {
     if (topic) params.set("topic", topic);
     if (parentRunId) params.set("parent_run_id", String(parentRunId));
     params.set("job_id", String(jobId));
-    router.replace(`/project/${id}/focused-insight?${params.toString()}`, { scroll: false });
+  router.replace(`${localeHref(locale as UILanguage, `/project/${id}/focused-insight`)}?${params.toString()}`, { scroll: false });
   }, [jobFlow.job, topic, parentRunId, id, router]);
 
   // Redirect to the focused report when the job completes.
@@ -119,7 +119,7 @@ export default function FocusedInsightPage() {
           <p className="text-lg font-semibold text-ink">{T("focus.title")}</p>
           <p className="mt-2 text-sm leading-relaxed text-secondary">{T("focus.missingTopic")}</p>
           <div className="mt-6 flex justify-center">
-            <Link href={`/project/${id}`} className={SECONDARY}>{T("focus.backProject")}</Link>
+            <Link href={localeHref(locale as UILanguage, `/project/${id}`)} className={SECONDARY}>{T("focus.backProject")}</Link>
           </div>
         </Card>
       </main>
@@ -137,7 +137,7 @@ export default function FocusedInsightPage() {
           <p className="text-lg font-semibold text-danger">{T("focus.failed")}</p>
           <p className="mt-2 text-sm leading-relaxed text-secondary">{T("focus.failedDesc")}</p>
           <div className="mt-6 flex justify-center gap-3">
-            <Link href={`/project/${id}`} className={SECONDARY}>{T("focus.backProject")}</Link>
+          <Link href={localeHref(locale as UILanguage, `/project/${id}`)} className={SECONDARY}>{T("focus.backProject")}</Link>
             <button type="button" onClick={() => window.location.reload()} className={PRIMARY}>{T("proj.retry")}</button>
           </div>
         </Card>
@@ -149,7 +149,7 @@ export default function FocusedInsightPage() {
   return (
     <main className="min-h-screen bg-canvas">
       <div className="mx-auto max-w-2xl px-4 py-12 md:py-16">
-        <Link href={`/project/${id}`} className={BACK_LINK}>{T("focus.backProject")}</Link>
+        <Link href={localeHref(locale as UILanguage, `/project/${id}`)} className={BACK_LINK}>{T("focus.backProject")}</Link>
         <h1 className="mt-3 text-2xl font-semibold tracking-tight text-ink md:text-3xl">{T(`focus.topic.${topic}`)}</h1>
         <p className="mt-2 text-sm leading-relaxed text-secondary">{T("focus.subtitle")}</p>
 

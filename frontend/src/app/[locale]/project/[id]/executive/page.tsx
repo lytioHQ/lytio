@@ -139,7 +139,7 @@ export default function ExecutiveReportPage() {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-canvas">
         <p className="text-sm text-secondary">{error || T("exec.notFound")}</p>
-        <Link href={`/project/${id}`} className="inline-flex h-9 items-center rounded-control border border-border bg-surface px-4 text-sm text-ink transition-colors hover:bg-canvas">
+                <Link href={localeHref(locale as UILanguage, `/project/${id}`)} className="inline-flex h-9 items-center rounded-control border border-border bg-surface px-4 text-sm text-ink transition-colors hover:bg-canvas">
           {T("nav.backDashboard")}
         </Link>
       </main>
@@ -156,7 +156,7 @@ export default function ExecutiveReportPage() {
       <header className="sticky top-0 z-10 border-b border-border bg-surface/95 backdrop-blur print:static print:border-none">
         <div className="mx-auto max-w-4xl px-4 py-3 md:px-6">
           <div className="flex items-center justify-between gap-4">
-            <Link href={`/project/${id}`} className="inline-flex items-center gap-2 text-sm font-medium text-secondary transition-colors hover:text-ink">
+            <Link href={localeHref(locale as UILanguage, `/project/${id}`)} className="inline-flex items-center gap-2 text-sm font-medium text-secondary transition-colors hover:text-ink">
               <span aria-hidden>{"\u2190"}</span>{T("nav.backDashboard")}
             </Link>
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">Lytio</p>
@@ -194,7 +194,7 @@ export default function ExecutiveReportPage() {
               <p className="text-base font-semibold text-ink">{T("report.nextPeriodCta")}</p>
               <p className="mt-1 text-sm leading-relaxed text-secondary">{T("report.nextPeriodDesc")}</p>
             </div>
-            <Link href={`/project/${id}/verify`} className={`${buttonBaseClasses} ${buttonVariantClasses.primary} shrink-0`}>
+            <Link href={localeHref(locale as UILanguage, `/project/${id}/verify`)} className={`${buttonBaseClasses} ${buttonVariantClasses.primary} shrink-0`}>
               {T("report.nextPeriodCta")}
             </Link>
           </div>
@@ -278,7 +278,7 @@ export default function ExecutiveReportPage() {
             <p className="text-base font-semibold text-ink">{T("report.nextPeriodCta")}</p>
             <p className="mt-1 text-sm leading-relaxed text-secondary">{T("report.nextPeriodDesc")}</p>
           </div>
-          <Link href={`/project/${id}/verify`} className={`${buttonBaseClasses} ${buttonVariantClasses.primary} shrink-0`}>
+            <Link href={localeHref(locale as UILanguage, `/project/${id}/verify`)} className={`${buttonBaseClasses} ${buttonVariantClasses.primary} shrink-0`}>
             {T("report.nextPeriodCta")}
           </Link>
         </div>

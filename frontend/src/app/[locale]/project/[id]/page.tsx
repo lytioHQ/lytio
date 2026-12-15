@@ -270,11 +270,11 @@ export default function ProjectDashboard() {
           </div>
           <div className="flex shrink-0 items-center gap-3">
             {completed ? (
-              <Link href={`/project/${id}/executive`} className={PRIMARY_LINK}>
+              <Link href={localeHref(locale as UILanguage, `/project/${id}/executive`)} className={PRIMARY_LINK}>
                 {T("proj.viewFullReport")}
               </Link>
             ) : (
-              <Link href={`/project/${id}/analysis`} className={PRIMARY_LINK}>
+              <Link href={localeHref(locale as UILanguage, `/project/${id}/analysis`)} className={PRIMARY_LINK}>
                 {T("proj.startAnalysisExcel")}
               </Link>
             )}
@@ -408,11 +408,11 @@ export default function ProjectDashboard() {
               )}
             </div>
             {completed ? (
-              <Link href={`/project/${id}/executive`} className={`${PRIMARY_LINK} shrink-0`}>
+              <Link href={localeHref(locale as UILanguage, `/project/${id}/executive`)} className={`${PRIMARY_LINK} shrink-0`}>
                 {T("proj.viewFullReport")}
               </Link>
             ) : (
-              <Link href={`/project/${id}/analysis`} className={`${PRIMARY_LINK} shrink-0`}>
+              <Link href={localeHref(locale as UILanguage, `/project/${id}/analysis`)} className={`${PRIMARY_LINK} shrink-0`}>
                 {T("proj.startAnalysisExcel")}
               </Link>
             )}
@@ -432,7 +432,7 @@ export default function ProjectDashboard() {
                   {latestVerification.dataset_version ? `${latestVerification.dataset_version}` : ""}
                 </p>
               </div>
-              <Link href={`/project/${id}/verification/${latestVerification.id}`} className={`${PRIMARY_LINK} shrink-0`}>
+              <Link href={localeHref(locale as UILanguage, `/project/${id}/verification/${latestVerification.id}`)} className={`${PRIMARY_LINK} shrink-0`}>
                 {T("proj.viewVerification")}
               </Link>
             </div>
@@ -444,7 +444,7 @@ export default function ProjectDashboard() {
           <h2 className="text-h3 text-ink">{T("proj.nextSteps")}</h2>
           {completed ? (
             <div className="mt-4 grid gap-4 sm:grid-cols-3">
-              <Link href={`/project/${id}/executive`} className="block h-full">
+              <Link href={localeHref(locale as UILanguage, `/project/${id}/executive`)} className="block h-full">
                 <Card variant="interactive" className="h-full p-5">
                   <p className="text-[15px] font-medium text-ink">{T("proj.nextActionViewReport")}</p>
                   <p className="mt-1 text-sm leading-relaxed text-secondary">{T("proj.nextActionViewReportDesc")}</p>
@@ -454,7 +454,7 @@ export default function ProjectDashboard() {
                 <p className="text-[15px] font-medium text-ink">{T("proj.nextActionExecute")}</p>
                 <p className="mt-1 text-sm leading-relaxed text-secondary">{T("proj.nextActionExecuteDesc")}</p>
               </Card>
-              <Link href={`/project/${id}/verify`} className="block h-full">
+              <Link href={localeHref(locale as UILanguage, `/project/${id}/verify`)} className="block h-full">
                 <Card variant="interactive" className="h-full p-5">
                   <p className="text-[15px] font-medium text-ink">{T("proj.nextActionVerify")}</p>
                   <p className="mt-1 text-sm leading-relaxed text-secondary">{T("proj.nextActionVerifyDesc")}</p>
@@ -665,10 +665,10 @@ export default function ProjectDashboard() {
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
                   {completed && (
                     <>
-                      <Link href={`/project/${id}/verify`} className="inline-flex h-9 items-center justify-center rounded-control bg-ink px-4 text-sm font-medium text-white transition-colors hover:bg-ink-hover">
+                      <Link href={localeHref(locale as UILanguage, `/project/${id}/verify`)} className="inline-flex h-9 items-center justify-center rounded-control bg-ink px-4 text-sm font-medium text-white transition-colors hover:bg-ink-hover">
                         {T("proj.verifyOptimization")}
                       </Link>
-                      <Link href={`/project/${id}/analysis`} className="inline-flex h-9 items-center justify-center rounded-control border border-border bg-surface px-4 text-sm font-medium text-ink transition-colors hover:bg-canvas">
+                      <Link href={localeHref(locale as UILanguage, `/project/${id}/analysis`)} className="inline-flex h-9 items-center justify-center rounded-control border border-border bg-surface px-4 text-sm font-medium text-ink transition-colors hover:bg-canvas">
                         {T("proj.reanalyzeData")}
                       </Link>
                     </>

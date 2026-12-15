@@ -199,7 +199,7 @@ export default function VerifyPage() {
       idempotency_key: `verify:${projectId}:${parentRunId ?? "auto"}:${effectivePurpose}:${newFile.saved_filename}`,
     });
     if (created?.job_id) {
-      router.replace(`/project/${projectId}/verify?job_id=${created.job_id}`, { scroll: false });
+  router.replace(`${localeHref(locale as UILanguage, `/project/${projectId}/verify`)}?job_id=${created.job_id}`, { scroll: false });
     }
   }
 
@@ -212,7 +212,7 @@ export default function VerifyPage() {
         <Card className="w-full max-w-md p-8 text-center">
           <p className="text-lg font-semibold text-ink">{T("proj.loadError")}</p>
           <div className="mt-6 flex justify-center gap-3">
-            <Link href={`/project/${projectId}`} className={SECONDARY}>{T("verify.backProject")}</Link>
+            <Link href={localeHref(locale as UILanguage, `/project/${projectId}`)} className={SECONDARY}>{T("verify.backProject")}</Link>
             <button type="button" onClick={() => window.location.reload()} className={PRIMARY}>{T("proj.retry")}</button>
           </div>
         </Card>
@@ -230,7 +230,7 @@ export default function VerifyPage() {
     <main className="min-h-screen bg-canvas">
       <header className="border-b border-border bg-surface">
         <div className="mx-auto max-w-3xl px-4 py-6 md:px-6">
-          <Link href={`/project/${projectId}`} className="text-sm text-secondary transition-colors hover:text-ink">{T("verify.backProject")}</Link>
+            <Link href={localeHref(locale as UILanguage, `/project/${projectId}`)} className="text-sm text-secondary transition-colors hover:text-ink">{T("verify.backProject")}</Link>
           <h1 className="mt-3 text-2xl font-semibold tracking-tight text-ink md:text-3xl">{T("verify.title")}</h1>
           <p className="mt-2 text-sm leading-relaxed text-secondary">{T("verify.subtitle")}</p>
         </div>
@@ -254,7 +254,7 @@ export default function VerifyPage() {
               {job?.error_code === "invalid_parent" ? T("verify.errorInvalidParent") : T("verify.jobFailedDesc")}
             </p>
             <div className="mt-6 flex justify-center gap-3">
-              <Link href={`/project/${projectId}`} className={SECONDARY}>{T("verify.backProject")}</Link>
+            <Link href={localeHref(locale as UILanguage, `/project/${projectId}`)} className={SECONDARY}>{T("verify.backProject")}</Link>
               <button type="button" onClick={() => window.location.reload()} className={PRIMARY}>{T("verify.retry")}</button>
             </div>
           </Card>
@@ -267,7 +267,7 @@ export default function VerifyPage() {
               {hookError === "no_parent" ? T("verify.errorInvalidParent") : hookError === "conflict" ? T("verify.errorConflict") : T("verify.jobFailedDesc")}
             </p>
             <div className="mt-6 flex justify-center gap-3">
-              <Link href={`/project/${projectId}`} className={SECONDARY}>{T("verify.backProject")}</Link>
+            <Link href={localeHref(locale as UILanguage, `/project/${projectId}`)} className={SECONDARY}>{T("verify.backProject")}</Link>
               <button type="button" onClick={() => window.location.reload()} className={PRIMARY}>{T("verify.retry")}</button>
             </div>
           </Card>

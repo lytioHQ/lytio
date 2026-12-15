@@ -336,7 +336,7 @@ export default function WorkspacePage({ forcedLang }: { forcedLang?: UILanguage 
         ) : (
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {projects.map((p) => (
-              <Link key={p.id} href={`/project/${p.id}`} className="group block h-full">
+            <Link key={p.id} href={localeHref(uiLang, `/project/${p.id}`)} className="group block h-full">
                 <Card variant="editorial" className="flex h-full flex-col">
                   <div className="flex items-start justify-between gap-3">
                     <h3 className="text-base font-semibold text-ink">{p.title}</h3>
