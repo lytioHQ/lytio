@@ -59,7 +59,7 @@ const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 function formatAvailabilityReason(reason?: string | null): string {
   const labels: Record<string, string> = {
     not_configured: "该功能尚未配置", disabled: "该功能当前未启用",
-    insufficient_data: "目前数据量不足", no_data: "暂时没有可用数据", no_page_views: "所选时间范围内没有真实页面访问记录",
+    insufficient_data: "目前数据量不足", no_data: "暂时没有可用数据", "no data": "暂时没有可用数据", "no registered users": "统计范围内还没有注册用户", no_page_views: "所选时间范围内没有真实页面访问记录",
     unavailable: "数据服务暂时不可用", unknown: "暂时无法确定原因",
   };
   if (!reason) return "暂时无法确定原因";
@@ -153,7 +153,7 @@ export default function AdminAnalyticsPage() {
                     <div><p className="text-caption text-secondary">未登录访客标识数</p><p className="text-h3 text-ink">{summary.access?.summary?.anonymous_ids ?? "—"}</p></div>
                     <div><p className="text-caption text-secondary">登录用户数</p><p className="text-h3 text-ink">{summary.access?.summary?.authenticated_users ?? "—"}</p></div>
                   </div>
-                  <p className="px-5 pb-4 text-caption text-secondary">为保护隐私，系统不保存原始 IP 地址；访问来源使用匿名化标识统计。</p>
+                  <p className="px-5 pb-4 text-caption text-secondary">为保护隐私，系统不保存原始 IP 地址。此处按匿名化来源标识汇总，同一来源可能对应多人；无法识别来源的访问会合并统计，因此不等同于真实人数。</p>
                   {summary.access?.summary?.daily_trend?.length ? (
                     <div className="overflow-x-auto border-t border-border">
                       <table className="w-full min-w-[520px] text-sm">
@@ -186,14 +186,14 @@ export default function AdminAnalyticsPage() {
                 <div className="overflow-x-auto border-t border-border">
                   <table className="w-full min-w-[520px] text-sm">
                     <thead><tr className="border-b border-border text-left text-caption text-secondary">
-                      <th className="px-5 py-3">匿名网络来源标识</th>
+                      <th className="px-5 py-3">匿名访问来源</th>
                       <th className="px-3 py-3">页面浏览次数</th>
                       <th className="px-5 py-3">访问会话数</th>
                     </tr></thead>
                     <tbody>
-                      {summary.access.ip_summary.map((row) => (
+                      {summary.access.ip_summary.map((row, index) => (
                         <tr key={row.ip_hash} className="border-b border-border last:border-none">
-                          <td className="px-5 py-3 font-mono text-xs text-ink">{row.ip_hash}</td>
+                          <td className="px-5 py-3 text-ink">访问来源 {index + 1}</td>
                           <td className="px-3 py-3 text-secondary">{row.page_views}</td>
                           <td className="px-5 py-3 text-secondary">{row.sessions}</td>
                         </tr>
