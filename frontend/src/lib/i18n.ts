@@ -4451,13 +4451,9 @@ export function resolveInitialUiLang(): UILanguage {
   return "zh";
 }
 
-/**
- * Languages that have explicit URL routes (/zh, /en + auth pages). ja/de are
- * selector languages without dedicated routes, so locale-aware links must
- * fall back to the base path for them.
- */
-export function isRoutedUiLang(lang: UILanguage): lang is "zh" | "en" {
-  return lang === "zh" || lang === "en";
+/** Every supported UI language has an explicit URL route (/zh, /en, /ja, /de). */
+export function isRoutedUiLang(lang: UILanguage): boolean {
+  return isUILanguage(lang);
 }
 
 /**
@@ -4469,6 +4465,16 @@ export function localeHref(lang: UILanguage | undefined, path: string): string {
     return `/${lang}${path === "/" ? "" : path}`;
   }
   return path;
+}
+
+/**
+ * Swap the leading URL locale segment while preserving the rest of the path.
+ * Returns null when the path has no locale prefix (e.g. admin pages).
+ */
+export function swapLocalePath(pathname: string, lang: UILanguage): string | null {
+  const match = pathname.match(/^\/(zh|en|ja|de)(?=\/|$)/);
+  if (!match) return null;
+  return `/${lang}${pathname.slice(match[0].length)}`;
 }
 
 /**

@@ -131,7 +131,7 @@ export default function RegisterPage({ forcedLang }: { forcedLang?: UILanguage }
             </p>
             <p className="mt-4 text-center text-sm text-[#596877]">
               {T("auth.register.exploreFirst")}{" "}
-              <Link href="/demo" className="font-medium text-[#785B37] hover:underline">
+              <Link href={localeHref(forcedLang, "/demo")} className="font-medium text-[#785B37] hover:underline">
                 {T("auth.tryDemo")}
               </Link>
             </p>

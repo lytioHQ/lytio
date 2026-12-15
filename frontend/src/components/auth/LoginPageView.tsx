@@ -101,7 +101,7 @@ export default function LoginPage({ forcedLang }: { forcedLang?: UILanguage }) {
               <Link href={localeHref(forcedLang, "/register")} className="font-medium text-[#785B37] hover:underline">{T("auth.login.createOne")}</Link>
             </p>
             <div className="mt-4 flex justify-center">
-              <Link href="/demo" className={`${buttonBaseClasses} ${buttonVariantClasses["editorial-soft"]}`}>
+              <Link href={localeHref(forcedLang, "/demo")} className={`${buttonBaseClasses} ${buttonVariantClasses["editorial-soft"]}`}>
                 {T("auth.tryDemo")}
               </Link>
             </div>
