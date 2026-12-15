@@ -59,11 +59,21 @@ const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 function formatAvailabilityReason(reason?: string | null): string {
   const labels: Record<string, string> = {
     not_configured: "该功能尚未配置", disabled: "该功能当前未启用",
-    insufficient_data: "目前数据量不足", no_data: "暂时没有可用数据",
+    insufficient_data: "目前数据量不足", no_data: "暂时没有可用数据", no_page_views: "所选时间范围内没有真实页面访问记录",
     unavailable: "数据服务暂时不可用", unknown: "暂时无法确定原因",
   };
   if (!reason) return "暂时无法确定原因";
   return labels[reason] ?? "数据暂时不可用，请稍后再试";
+}
+
+
+function formatSourceValue(value: string): string {
+  const labels: Record<string, string> = {
+    direct: "直接访问（未识别推广来源）", organic: "自然搜索", referral: "其他网站引荐",
+    social: "社交媒体", email: "电子邮件", paid: "付费推广", unknown: "未提供",
+    cpc: "付费点击", banner: "横幅广告", affiliate: "联盟推广",
+  };
+  return labels[value.toLowerCase()] ?? value;
 }
 
 function formatMetricName(value: string): string {
@@ -76,7 +86,7 @@ function formatMetricName(value: string): string {
   };
   const normalized = value.trim().toLowerCase();
   if (labels[normalized]) return labels[normalized];
-  return value.replace(/[_-]+/g, " ").replace(/\\b\\w/g, (c) => c.toUpperCase());
+  return value.replace(/[_-]+/g, " ");
 }
 
 export default function AdminAnalyticsPage() {
@@ -212,9 +222,9 @@ export default function AdminAnalyticsPage() {
                     <tbody>
                       {summary.access.sources.map((row, index) => (
                         <tr key={`${row.source}-${row.medium}-${row.term}-${index}`} className="border-b border-border last:border-none">
-                          <td className="px-5 py-3 font-medium text-ink">{row.source}</td>
-                          <td className="px-3 py-3 text-secondary">{row.medium}</td>
-                          <td className="px-3 py-3 text-secondary">{row.term}</td>
+                          <td className="px-5 py-3 font-medium text-ink">{formatSourceValue(row.source)}</td>
+                          <td className="px-3 py-3 text-secondary">{formatSourceValue(row.medium)}</td>
+                          <td className="px-3 py-3 text-secondary">{row.term === "unknown" ? "未提供" : row.term}</td>
                           <td className="px-3 py-3 text-secondary">{row.page_views}</td>
                           <td className="px-3 py-3 text-secondary">{row.registers}</td>
                           <td className="px-3 py-3 text-secondary">{row.demo_opens}</td>
