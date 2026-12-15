@@ -2,11 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import LanguageSelector from "@/components/LanguageSelector";
 import { Card } from "@/components/ui";
 import { apiFetch } from "@/lib/apiFetch";
 import { t } from "@/lib/i18n";
-import { useUiLang } from "@/lib/useUiLang";
 
 interface Summary {
   growth: {
@@ -57,9 +55,21 @@ interface Summary {
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 
+function formatMetricName(value: string): string {
+  const labels: Record<string, string> = {
+    landing_view: "访问网站首页", landing_views: "访问网站首页", register: "完成注册", registered: "完成注册",
+    demo_open: "打开体验演示", demo_opens: "打开体验演示", analysis_started: "开始数据分析",
+    analysis_start: "开始数据分析", result_view: "查看分析结果", result_viewed: "查看分析结果",
+    direct: "直接访问", organic: "自然搜索", referral: "其他网站推荐", social: "社交媒体",
+    email: "电子邮件", paid: "付费推广",
+  };
+  const normalized = value.trim().toLowerCase();
+  if (labels[normalized]) return labels[normalized];
+  return value.replace(/[_-]+/g, " ").replace(/\\b\\w/g, (c) => c.toUpperCase());
+}
+
 export default function AdminAnalyticsPage() {
-  const { uiLang, handleUiLangChange } = useUiLang();
-  const T = (key: string, params?: Record<string, string | number>) => t(uiLang, key, params);
+  const T = (key: string, params?: Record<string, string | number>) => t("zh", key, params);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -95,11 +105,10 @@ export default function AdminAnalyticsPage() {
               onChange={(event) => setRange(event.target.value as "" | "7" | "30")}
               className="rounded-control border border-border bg-surface px-3 py-1.5 text-sm text-ink"
             >
-              <option value="">All time</option>
-              <option value="7">Last 7 days</option>
-              <option value="30">Last 30 days</option>
+              <option value="">全部时间</option>
+              <option value="7">最近 7 天</option>
+              <option value="30">最近 30 天</option>
             </select>
-            <LanguageSelector lang={uiLang} onChange={handleUiLangChange} />
           </div>
         </div>
       </header>
@@ -111,27 +120,27 @@ export default function AdminAnalyticsPage() {
         {summary ? (
           <>
             <Card>
-              <div className="border-b border-border px-5 py-4"><p className="text-base font-semibold text-ink">Site access</p></div>
+              <div className="border-b border-border px-5 py-4"><p className="text-base font-semibold text-ink">网站访问情况</p></div>
               {summary.access?.summary?.availability === "unavailable" ? (
-                <p className="px-5 py-8 text-sm text-secondary">No page views</p>
+                <p className="px-5 py-8 text-sm text-secondary">暂时没有页面访问记录</p>
               ) : (
                 <>
                   <div className="grid gap-4 px-5 py-5 sm:grid-cols-5">
-                    <div><p className="text-caption text-secondary">Page Views</p><p className="text-h3 text-ink">{summary.access?.summary?.total_page_views ?? "—"}</p></div>
-                    <div><p className="text-caption text-secondary">Sessions</p><p className="text-h3 text-ink">{summary.access?.summary?.sessions ?? "—"}</p></div>
-                    <div><p className="text-caption text-secondary">Unique IPs</p><p className="text-h3 text-ink">{summary.access?.summary?.unique_ips ?? "—"}</p></div>
-                    <div><p className="text-caption text-secondary">Anonymous IDs</p><p className="text-h3 text-ink">{summary.access?.summary?.anonymous_ids ?? "—"}</p></div>
-                    <div><p className="text-caption text-secondary">Users</p><p className="text-h3 text-ink">{summary.access?.summary?.authenticated_users ?? "—"}</p></div>
+                    <div><p className="text-caption text-secondary">页面浏览次数</p><p className="text-h3 text-ink">{summary.access?.summary?.total_page_views ?? "—"}</p></div>
+                    <div><p className="text-caption text-secondary">访问会话数</p><p className="text-h3 text-ink">{summary.access?.summary?.sessions ?? "—"}</p></div>
+                    <div><p className="text-caption text-secondary">不同访问来源数</p><p className="text-h3 text-ink">{summary.access?.summary?.unique_ips ?? "—"}</p></div>
+                    <div><p className="text-caption text-secondary">未登录访客标识数</p><p className="text-h3 text-ink">{summary.access?.summary?.anonymous_ids ?? "—"}</p></div>
+                    <div><p className="text-caption text-secondary">登录用户数</p><p className="text-h3 text-ink">{summary.access?.summary?.authenticated_users ?? "—"}</p></div>
                   </div>
-                  <p className="px-5 pb-4 text-caption text-secondary">RAW_IP_NOT_STORED · IP hashes are pseudonymous</p>
+                  <p className="px-5 pb-4 text-caption text-secondary">为保护隐私，系统不保存原始 IP 地址；访问来源使用匿名化标识统计。</p>
                   {summary.access?.summary?.daily_trend?.length ? (
                     <div className="overflow-x-auto border-t border-border">
                       <table className="w-full min-w-[520px] text-sm">
                         <thead><tr className="border-b border-border text-left text-caption text-secondary">
-                          <th className="px-5 py-3">Date</th>
-                          <th className="px-3 py-3">Page views</th>
-                          <th className="px-3 py-3">Unique IPs</th>
-                          <th className="px-5 py-3">Sessions</th>
+                          <th className="px-5 py-3">日期</th>
+                          <th className="px-3 py-3">页面浏览次数</th>
+                          <th className="px-3 py-3">不同访问来源数</th>
+                          <th className="px-5 py-3">访问会话数</th>
                         </tr></thead>
                         <tbody>
                           {summary.access?.summary?.daily_trend?.map((row) => (
@@ -152,11 +161,11 @@ export default function AdminAnalyticsPage() {
 
             {summary.access?.ip_summary?.length ? (
               <Card>
-                <div className="border-b border-border px-5 py-4"><p className="text-base font-semibold text-ink">IP access</p></div>
+                <div className="border-b border-border px-5 py-4"><p className="text-base font-semibold text-ink">访问来源明细</p></div>
                 <div className="overflow-x-auto border-t border-border">
                   <table className="w-full min-w-[520px] text-sm">
                     <thead><tr className="border-b border-border text-left text-caption text-secondary">
-                      <th className="px-5 py-3">IP hash</th>
+                      <th className="px-5 py-3">匿名访问标识</th>
                       <th className="px-3 py-3">Page views</th>
                       <th className="px-5 py-3">Sessions</th>
                     </tr></thead>
@@ -176,18 +185,18 @@ export default function AdminAnalyticsPage() {
 
             {summary.access?.sources?.length ? (
               <Card>
-                <div className="border-b border-border px-5 py-4"><p className="text-base font-semibold text-ink">Campaign sources</p></div>
+                <div className="border-b border-border px-5 py-4"><p className="text-base font-semibold text-ink">推广渠道效果</p></div>
                 <div className="overflow-x-auto border-t border-border">
                   <table className="w-full min-w-[720px] text-sm">
                     <thead><tr className="border-b border-border text-left text-caption text-secondary">
-                      <th className="px-5 py-3">Source</th>
-                      <th className="px-3 py-3">Medium</th>
-                      <th className="px-3 py-3">Term</th>
-                      <th className="px-3 py-3">Views</th>
-                      <th className="px-3 py-3">Registers</th>
-                      <th className="px-3 py-3">Demo</th>
-                      <th className="px-3 py-3">Analysis</th>
-                      <th className="px-5 py-3">Analysis rate</th>
+                      <th className="px-5 py-3">推广来源</th>
+                      <th className="px-3 py-3">推广方式</th>
+                      <th className="px-3 py-3">推广关键词</th>
+                      <th className="px-3 py-3">访问次数</th>
+                      <th className="px-3 py-3">注册人数</th>
+                      <th className="px-3 py-3">体验演示次数</th>
+                      <th className="px-3 py-3">开始分析次数</th>
+                      <th className="px-5 py-3">访问后开始分析的比例</th>
                     </tr></thead>
                     <tbody>
                       {summary.access.sources.map((row, index) => (
@@ -251,32 +260,32 @@ export default function AdminAnalyticsPage() {
                 <div className="space-y-3 px-5 py-5">
                   {summary.growth.funnel?.stages?.map((stage) => (
                     <div key={stage.stage} className="flex items-center justify-between gap-4">
-                      <span className="text-sm text-ink">{stage.stage}</span>
+                      <span className="text-sm text-ink">{formatMetricName(stage.stage)}</span>
                       <span className="text-sm font-medium text-secondary">{stage.count}</span>
                     </div>
                   ))}
                   <p className="text-caption text-secondary">{T("growth.admin.funnelConversion", { rate: summary.growth.funnel?.conversion_to_result ?? "—" })}</p>
                   {summary.growth.funnel?.conversion_rates?.map((row) => (
                     <p key={`${row.from}->${row.to}`} className="text-caption text-secondary">
-                      {row.from} → {row.to}: {row.rate == null ? "—" : `${Math.round(row.rate * 100)}%`}
+                      {formatMetricName(row.from)} → {formatMetricName(row.to)}: {row.rate == null ? "—" : `${Math.round(row.rate * 100)}%`}
                     </p>
                   ))}
                   <p className="text-caption text-secondary/70">
-                    {summary.growth.funnel?.identity_type} · {summary.growth.funnel?.window_days}d
+                    统计范围：最近 {summary.growth.funnel?.window_days ?? "—"} 天。按匿名访客或登录用户的可用标识进行统计。
                   </p>
                 </div>
               )}
             </Card>
 
             <Card>
-              <div className="border-b border-border px-5 py-4"><p className="text-base font-semibold text-ink">Registered return</p></div>
+              <div className="border-b border-border px-5 py-4"><p className="text-base font-semibold text-ink">注册用户回访情况</p></div>
               {summary.growth.registered_return?.availability === "unavailable" ? (
                 <p className="px-5 py-8 text-sm text-secondary">{T("growth.admin.unavailable", { reason: summary.growth.registered_return.reason || "unknown" })}</p>
               ) : (
                 <div className="grid gap-4 px-5 py-5 sm:grid-cols-3">
-                  <div><p className="text-caption text-secondary">Registered users</p><p className="text-h3 text-ink">{summary.growth.registered_return?.registered_users ?? "—"}</p></div>
-                  <div><p className="text-caption text-secondary">Returning users</p><p className="text-h3 text-ink">{summary.growth.registered_return?.returning_users ?? "—"}</p></div>
-                  <div><p className="text-caption text-secondary">Return rate</p><p className="text-h3 text-ink">{summary.growth.registered_return?.conversion_rate == null ? "—" : `${Math.round((summary.growth.registered_return.conversion_rate || 0) * 100)}%`}</p></div>
+                  <div><p className="text-caption text-secondary">统计期内注册用户数</p><p className="text-h3 text-ink">{summary.growth.registered_return?.registered_users ?? "—"}</p></div>
+                  <div><p className="text-caption text-secondary">再次访问的注册用户数</p><p className="text-h3 text-ink">{summary.growth.registered_return?.returning_users ?? "—"}</p></div>
+                  <div><p className="text-caption text-secondary">注册用户回访率</p><p className="text-h3 text-ink">{summary.growth.registered_return?.conversion_rate == null ? "—" : `${Math.round((summary.growth.registered_return.conversion_rate || 0) * 100)}%`}</p></div>
                 </div>
               )}
             </Card>
