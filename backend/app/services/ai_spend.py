@@ -832,7 +832,7 @@ async def get_ai_usage_report(db: AsyncSession, *, days: int = 7) -> dict[str, A
                     func.coalesce(func.sum(report_cost_expr), 0),
                 )
                 .select_from(AiUsageEvent)
-                .where(AiUsageEvent.created_at >= since, AiUsageEvent.status.in_(_METERED_STATUSES))
+                .where(AiUsageEvent.created_at >= since)
             )
         ).one()
         return {
@@ -905,8 +905,7 @@ async def get_ai_usage_report(db: AsyncSession, *, days: int = 7) -> dict[str, A
         if bucket["last_request_at"] is None or (last_at and last_at > bucket["last_request_at"]):
             bucket["last_request_at"] = last_at
         totals = entry["totals"]
-        if status in _METERED_STATUSES:
-            totals["requests"] += int(count)
+        totals["requests"] += int(count)
         totals["prompt_tokens"] += int(prompt)
         totals["completion_tokens"] += int(completion)
         totals["tokens"] += int(tokens)
