@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import LanguageSelector from "@/components/LanguageSelector";
-import { UILanguage } from "@/lib/i18n";
+import { localeHref, UILanguage } from "@/lib/i18n";
 
 interface Props {
   title: string;
@@ -24,7 +24,7 @@ export default function WorkspaceHeader({ title, subtitle, lang, onLangChange, p
           <span className="hidden text-sm text-secondary sm:inline">{pluginLabel}</span>
           <LanguageSelector lang={lang} onChange={onLangChange} />
           <Link
-            href="/"
+            href={localeHref(lang, "/")}
             className="inline-flex h-9 items-center rounded-control border border-border px-3.5 text-sm text-secondary transition-colors hover:bg-canvas hover:text-ink"
           >
             {v1Label}

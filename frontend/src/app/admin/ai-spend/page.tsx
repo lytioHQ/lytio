@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Card } from "@/components/ui";
 import { apiFetch } from "@/lib/apiFetch";
-import { useUiLang } from "@/lib/useUiLang";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 
@@ -170,8 +169,6 @@ const TEXT = {
   },
 } as const;
 
-type Lang = keyof typeof TEXT;
-
 interface UsageUser {
   user_id: number;
   email: string | null;
@@ -179,14 +176,14 @@ interface UsageUser {
   banned: boolean;
   ai_paused: boolean;
   models: Record<string, Record<string, number>>;
-  totals: { requests: number; prompt_tokens: number; completion_tokens: number; tokens: number; estimated_cost_micros: number };
+  totals: { requests: number; prompt_tokens: number; completion_tokens: number; tokens: number; reserved_tokens: number; estimated_cost_micros: number };
   last_request_at: string | null;
 }
 
 interface UsageReport {
   timezone: string;
   days: number;
-  summary: Record<string, { requests: number; tokens: number; estimated_cost_micros: number }>;
+  summary: Record<string, { requests: number; tokens: number; reserved_tokens: number; estimated_cost_micros: number }>;
   budgets: {
     global_daily: { cap_micros: number | null; used_micros: number; remaining_micros: number | null };
     global_monthly: { cap_micros: number | null; used_micros: number; remaining_micros: number | null };
@@ -197,14 +194,26 @@ interface UsageReport {
   users: UsageUser[];
 }
 
+function formatAlert(alert: string): string {
+  const [code, first, second] = alert.split(":");
+  switch (code) {
+    case "global_daily_budget_near": return "全站每日预算已使用 80% 以上，请留意剩余额度。";
+    case "global_daily_budget_exceeded": return "全站每日预算已达到上限，新的 AI 请求将被拒绝。";
+    case "global_monthly_budget_near": return "全站每月预算已使用 80% 以上，请留意剩余额度。";
+    case "global_monthly_budget_exceeded": return "全站每月预算已达到上限，新的 AI 请求将被拒绝。";
+    case "reserved_stuck": return `有 ${first ?? "部分"} 笔 AI 请求预留超过 30 分钟未完成，请检查调用状态。`;
+    case "user_high_frequency": return `用户 #${first ?? "未知"} 近 1 小时调用超过 20 次（当前 ${second ?? "未知"} 次），请检查是否异常。`;
+    default: return "发现一项需要检查的 AI 费用告警。";
+  }
+}
+
 function usd(micros: number | null | undefined): string {
   if (micros === null || micros === undefined) return "—";
   return `$${(micros / 1_000_000).toFixed(4)}`;
 }
 
 export default function AdminAiSpendPage() {
-  const { uiLang } = useUiLang();
-  const T = (key: keyof (typeof TEXT)["zh"]) => (TEXT[uiLang] ?? TEXT.zh)[key] ?? TEXT.zh[key];
+  const T = (key: keyof (typeof TEXT)["zh"]) => TEXT.zh[key];
   const [days, setDays] = useState(7);
   const [report, setReport] = useState<UsageReport | null>(null);
   const [loading, setLoading] = useState(true);
@@ -216,21 +225,21 @@ export default function AdminAiSpendPage() {
     try {
       const response = await apiFetch(`${API}/api/admin/ai-spend/usage?days=${days}`);
       if (response.status === 401 || response.status === 403) {
-        throw new Error((TEXT[uiLang] ?? TEXT.zh).unauthorized);
+        throw new Error(TEXT.zh.unauthorized);
       }
-      if (!response.ok) throw new Error((TEXT[uiLang] ?? TEXT.zh).error);
+      if (!response.ok) throw new Error(TEXT.zh.error);
       setReport(await response.json());
     } catch (e) {
-      setError(e instanceof Error ? e.message : (TEXT[uiLang] ?? TEXT.zh).error);
+      setError(e instanceof Error ? e.message : TEXT.zh.error);
     } finally {
       setLoading(false);
     }
-  }, [days, uiLang]);
+  }, [days]);
 
   useEffect(() => { load(); }, [load]);
 
   async function mutate(userId: number, action: "ai-pause" | "ban", body: { paused?: boolean; banned?: boolean }) {
-    const texts = TEXT[uiLang] ?? TEXT.zh;
+    const texts = TEXT.zh;
     const confirmMessage = action === "ban" ? (body.banned ? texts.confirmBan : texts.confirmUnban) : (body.paused ? texts.confirmPause : texts.confirmResume);
     if (!window.confirm(confirmMessage)) return;
     const reason = window.prompt(texts.reasonPlaceholder, "") ?? "";
@@ -259,9 +268,9 @@ export default function AdminAiSpendPage() {
           </div>
           <div className="flex items-center gap-2">
             <select value={days} onChange={(e) => setDays(Number(e.target.value))} className="rounded-control border border-border bg-surface px-3 py-2 text-sm">
-              <option value={1}>1d</option>
-              <option value={7}>7d</option>
-              <option value={30}>30d</option>
+              <option value={1}>1天</option>
+              <option value={7}>7天</option>
+              <option value={30}>30天</option>
             </select>
             <Button onClick={load}>{T("reload")}</Button>
           </div>
@@ -296,7 +305,7 @@ export default function AdminAiSpendPage() {
               <h2 className="text-lg font-semibold text-ink">{T("alerts")}</h2>
               {budgets.alerts.length === 0
                 ? <p className="mt-2 text-sm text-secondary">{T("noAlerts")}</p>
-                : <ul className="mt-2 space-y-1 text-sm text-warning">{budgets.alerts.map((a) => <li key={a}>{a}</li>)}</ul>}
+                : <ul className="mt-2 space-y-1 text-sm text-warning">{budgets.alerts.map((a) => <li key={a}>{formatAlert(a)}</li>)}</ul>}
             </Card>
 
             <Card variant="editorial" className="p-6">
@@ -305,7 +314,7 @@ export default function AdminAiSpendPage() {
                 {(["today", "last7d", "last30d"] as const).map((key) => (
                   <div key={key}>
                     <p className="text-sm text-secondary">{T(key)}</p>
-                    <p className="text-sm text-ink">{report.summary[key].requests} · {report.summary[key].tokens.toLocaleString()} tok · {usd(report.summary[key].estimated_cost_micros)}</p>
+                    <p className="text-sm text-ink">{report.summary[key].requests} · 已记录 {report.summary[key].tokens.toLocaleString()} Token · 预留 {report.summary[key].reserved_tokens.toLocaleString()} Token · 估算费用 {usd(report.summary[key].estimated_cost_micros)}</p>
                   </div>
                 ))}
               </div>
@@ -338,12 +347,12 @@ export default function AdminAiSpendPage() {
                         </div>
                       </div>
                       <p className="mt-2 text-xs text-secondary">
-                        {T("requests")}: {u.totals.requests} · in {u.totals.prompt_tokens.toLocaleString()} / out {u.totals.completion_tokens.toLocaleString()} / total {u.totals.tokens.toLocaleString()} tok · {T("estimatedCost")}: {usd(u.totals.estimated_cost_micros)} · {T("lastRequest")}: {u.last_request_at ?? "—"}
+                        {T("requests")}: {u.totals.requests} · 输入 {u.totals.prompt_tokens.toLocaleString()} / 输出 {u.totals.completion_tokens.toLocaleString()} / 已记录 {u.totals.tokens.toLocaleString()} Token · 预留 {u.totals.reserved_tokens.toLocaleString()} Token · {T("estimatedCost")}: {usd(u.totals.estimated_cost_micros)} · {T("lastRequest")}: {u.last_request_at ?? "—"}
                       </p>
                       <ul className="mt-2 space-y-1 text-xs text-secondary">
                         {Object.entries(u.models).map(([model, info]) => (
                           <li key={model}>
-                            {model}: {info.completed} ok / {info.failed} failed / {info.rejected} rejected / {info.reserved} reserved · {info.tokens.toLocaleString()} tok · {usd(info.estimated_cost_micros)}
+                            {model}: {info.completed} 次成功 / {info.failed} 次失败 / {info.rejected} 次拒绝 / {info.reserved} 笔处理中 · 已记录 {info.tokens.toLocaleString()} Token · 预留 {info.reserved_tokens.toLocaleString()} Token · {usd(info.estimated_cost_micros)}
                           </li>
                         ))}
                       </ul>

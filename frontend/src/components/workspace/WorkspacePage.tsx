@@ -13,7 +13,7 @@ import LandingPage from "@/components/landing/LandingPage";
 import BetaBanner from "@/components/BetaBanner";
 import LanguageSelector from "@/components/LanguageSelector";
 import { Button, Card, SectionTitle } from "@/components/ui";
-import { isRoutedUiLang, localeHref, persistUiLang, readStoredUiLang, t, UILanguage } from "@/lib/i18n";
+import { localeHref, persistUiLang, readStoredUiLang, swapLocalePath, t, UILanguage } from "@/lib/i18n";
 import { useInitialUiLang } from "@/lib/InitialUiLangContext";
 
 interface Project {
@@ -75,13 +75,13 @@ export default function WorkspacePage({ forcedLang }: { forcedLang?: UILanguage 
   function handleUiLangChange(lang: UILanguage) {
     setUiLang(lang);
     persistUiLang(lang);
-    if (
-      forcedLang &&
-      isRoutedUiLang(forcedLang) &&
-      isRoutedUiLang(lang) &&
-      lang !== forcedLang
-    ) {
-      router.push(`/${lang}`);
+    // URL locale routes win; switching keeps the current path and query so
+    // the URL and the rendered language always agree.
+    if (typeof window !== "undefined") {
+      const swapped = swapLocalePath(window.location.pathname, lang);
+      if (swapped && swapped !== window.location.pathname) {
+        router.push(`${swapped}${window.location.search}`);
+      }
     }
   }
   const [projects, setProjects] = useState<Project[]>([]);
@@ -195,7 +195,7 @@ export default function WorkspacePage({ forcedLang }: { forcedLang?: UILanguage 
       );
 
       setShowModal(false);
-      router.push("/project/" + project.id);
+      router.push(localeHref(uiLang, "/project/" + project.id));
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : T("home.createFailed"));
     } finally {
@@ -222,7 +222,7 @@ export default function WorkspacePage({ forcedLang }: { forcedLang?: UILanguage 
       setPendingLink(null);
       setSheetOptions([]);
       setSelectedSheet("");
-      router.push(`/project/${pendingLink.projectId}`);
+      router.push(localeHref(uiLang, `/project/${pendingLink.projectId}`));
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "文件未通过业务相关性检查。");
     } finally {
@@ -268,7 +268,7 @@ export default function WorkspacePage({ forcedLang }: { forcedLang?: UILanguage 
           </div>
           <div className="flex min-w-0 flex-wrap items-center justify-start gap-2 md:justify-end md:gap-3">
             <LanguageSelector lang={uiLang} onChange={handleUiLangChange} />
-            <Link href="/workspace" className="text-sm text-secondary transition-colors hover:text-ink">{T("home.workspaceV2")}</Link>
+            <Link href={localeHref(uiLang, "/workspace")} className="text-sm text-secondary transition-colors hover:text-ink">{T("home.workspaceV2")}</Link>
             {plan && (
               <span className={`hidden rounded-full px-2.5 py-1 text-caption font-semibold sm:inline ${
                 plan.plan === "pro" ? "bg-ink text-white" : "bg-warning/10 text-warning"
@@ -276,7 +276,7 @@ export default function WorkspacePage({ forcedLang }: { forcedLang?: UILanguage 
                 {plan.plan === "pro" ? T("home.planPro") : T("home.planTrial", { n: plan.remaining_days })}
               </span>
             )}
-            <Link href="/settings" className="text-sm text-secondary transition-colors hover:text-ink">{T("home.settings")}</Link>
+            <Link href={localeHref(uiLang, "/settings")} className="text-sm text-secondary transition-colors hover:text-ink">{T("home.settings")}</Link>
             <Link href="/admin/feedback" className="text-sm text-secondary transition-colors hover:text-ink">{T("feedback.button")}</Link>
             {user && <span className="hidden text-sm font-medium text-ink sm:inline">{user.name}</span>}
             <button onClick={logout} className="text-sm text-secondary transition-colors hover:text-ink">{T("home.logout")}</button>
@@ -310,7 +310,7 @@ export default function WorkspacePage({ forcedLang }: { forcedLang?: UILanguage 
                 <Button onClick={openNewAnalysisModal} className="w-full px-8 sm:w-auto">
                   {T("activation.upload")}
                 </Button>
-                <Button variant="secondary" onClick={() => router.push("/demo")} className="w-full px-8 sm:w-auto">
+                <Button variant="secondary" onClick={() => router.push(localeHref(uiLang, "/demo"))} className="w-full px-8 sm:w-auto">
                   {T("activation.demo")}
                 </Button>
               </div>
@@ -336,7 +336,7 @@ export default function WorkspacePage({ forcedLang }: { forcedLang?: UILanguage 
         ) : (
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {projects.map((p) => (
-              <Link key={p.id} href={`/project/${p.id}`} className="group block h-full">
+            <Link key={p.id} href={localeHref(uiLang, `/project/${p.id}`)} className="group block h-full">
                 <Card variant="editorial" className="flex h-full flex-col">
                   <div className="flex items-start justify-between gap-3">
                     <h3 className="text-base font-semibold text-ink">{p.title}</h3>

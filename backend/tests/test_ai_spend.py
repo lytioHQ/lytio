@@ -107,6 +107,15 @@ class CompleteFailureSession(EventSession):
         self.commits += 1
 
 
+def test_admin_report_token_expressions_separate_usage_and_reservations():
+    from sqlalchemy import select
+    used_sql = str(select(AiSpendGuard._report_token_expr()).compile(compile_kwargs={"literal_binds": True}))
+    reserved_sql = str(select(AiSpendGuard._report_reserved_token_expr()).compile(compile_kwargs={"literal_binds": True}))
+    assert "prompt_tokens" in used_sql and "completion_tokens" in used_sql
+    assert "completed" in used_sql and "failed" in used_sql
+    assert "reserved_total_tokens" in reserved_sql and "reserved" in reserved_sql
+
+
 def test_ai_defaults_fail_closed():
     policy = load_policy(env={})
     assert policy.ai_enabled is False

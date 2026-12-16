@@ -57,7 +57,7 @@ Next.js + TypeScript + Tailwind（frontend）；FastAPI/Python（backend）；Po
 - 不夸大完成度。
 
 ## 当前状态
-- 已完成：2026-12-15 浏览器后退键丢语言修复已发布生产（PR #2，merge commit `6c68d6d`，合并自 `fbea863`）。根因：落地页登录/注册链接无 locale、语言选择器切换不导航、无 locale 基础页后退时 Router Cache 恢复陈旧语言、HtmlLangSync 覆盖显式语言路径的 html lang。修复：i18n.ts 新增 isRoutedUiLang/localeHref/readStoredUiLang；WorkspacePage/LandingPage 链接 locale 感知 + 选择器 zh/en 路由间导航 + 陈旧语言重同步；登录/注册视图互链与成功跳转 locale 感知；HtmlLangSync 在 /zh、/en 路径不覆盖。验证：本地 Edge headless CDP 流 34/34 PASS + Vercel Preview 四语言验证；生产部署后 /health 200 全 ok、/en 200（本轮独立探针），英文主页及登录入口正常（用户确认）。证据：`_lang_back_verify_results.json`、`_lang_back_verify_shots/`、进度文件第 27/29/30 节。未验证：生产环境逐语言浏览器复测、登录失败场景浏览器实测；忘记密码页面不存在。
+- 已完成：2026-12-14 浏览器后退键丢语言修复（根仓库 main 工作区，未提交）。根因：落地页登录/注册链接无 locale、语言选择器切换不导航、无 locale 基础页后退时 Router Cache 恢复陈旧语言、HtmlLangSync 覆盖显式语言路径的 html lang。修复：i18n.ts 新增 isRoutedUiLang/localeHref/readStoredUiLang；WorkspacePage/LandingPage 链接 locale 感知 + 选择器 zh/en 路由间导航 + 陈旧语言重同步；登录/注册视图互链与成功跳转 locale 感知；HtmlLangSync 在 /zh、/en 路径不覆盖。验证：Edge headless 真实浏览器 CDP 流（本地 dev server）34/34 PASS（zh/en 路由流 10/10×2，ja/de 选择器流 7/7×2），`tsc --noEmit` PASS。证据：`_lang_back_verify_results.json`、`_lang_back_verify_shots/`、进度文件第 27 节。未验证：真实登录成功跳转（本地无后端）、登录失败场景浏览器实测；忘记密码页面不存在。未 commit/push/部署；生产仍运行旧前端代码。
 - 已完成：2026-12-14 发布执行。PR #1 已合并（`merged_at=2026-12-14T08:21:13Z`，`merge_commit_sha=09fa895`）；Vercel 生产前端 `success`，`www.lytio.co/zh` 200。Railway lytio 后端部署 `failure`×2，服务 Crashed，根因=migration 014 未在生产执行（启动 fail-fast 校验缺 `project_file_cleanup_tasks` 表），生产 API 502。
 - 已解决：Migration 014 生产执行与后端恢复（2026-12-15 用户生产确认）。生产 `schema_migrations` 中 014 状态 completed、checksum 与仓库一致，`project_file_cleanup_tasks` 表及索引存在；Railway lytio 已重新部署成功，`/health` 的 status/api/database 均 ok，中文主页正常，管理员登录成功。此前本机到 Railway 数据面 3 次失败（公网代理 TLS 挂起×2、SSH reset×1）的阻塞通过用户手动执行解除；过程记录见 `LYTIO_BETA_RELEASE_PROGRESS.md` 第 25/26/28 节与 `LYTIO_MIGRATION014_PRODUCTION_HANDOFF_20261214.md`。
 - 已完成：2026-12-12 发布进度归档；本地候选 `28529ae` 含 Action/Outbox/Chat 三项安全修复；生产加密备份 SHA256 一致，本地恢复演练通过。PR #1 Open，远端 `2264572` 为文档清理提交；Vercel Preview Ready，Railway/生产实时状态未核验。基准文件：`LYTIO_BETA_RELEASE_PROGRESS.md`。
@@ -103,3 +103,5 @@ Next.js + TypeScript + Tailwind（frontend）；FastAPI/Python（backend）；Po
 
 ## 维护规则
 - 新决策、新坑、进度变化时更新本文件。
+
+- 已完成：2026-12-15 管理员后台简体中文改造（分支 codex/admin-console-chinese-only，待审 PR）。网站访问分析与反馈管理固定使用简体中文，不再读取/切换用户端语言；移除语言选择器；后台返回链接指向 /zh；分析指标标题、统计口径提示、来源/阶段/不可用原因映射为中文；反馈优先级映射为紧急/高/中/低；不再向管理员展示匿名 IP 哈希值，只显示序号。未改后端 API、数据库、统计口径、鉴权或用户端四语言；未合并、部署或操作生产。代码已推送到独立分支，TypeScript/build 尚待 CI 或本地验证。仓库 main 未找到 LYTIO_BETA_RELEASE_PROGRESS.md（该文档为用户本地 D: 路径文件），因此本次未能同步更新本地进度文档。

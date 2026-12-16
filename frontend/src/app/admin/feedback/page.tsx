@@ -2,11 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import LanguageSelector from "@/components/LanguageSelector";
 import { Card } from "@/components/ui";
 import { apiFetch } from "@/lib/apiFetch";
-import { localeForLang, t } from "@/lib/i18n";
-import { useUiLang } from "@/lib/useUiLang";
+import { t } from "@/lib/i18n";
 
 type FeedbackStatus = "pending" | "processing" | "done";
 type FeedbackType = "page" | "data" | "feature" | "other";
@@ -27,13 +25,17 @@ interface FeedbackRecord {
 }
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
+
+function formatPriority(value: string): string {
+  const labels: Record<string, string> = { P0: "紧急", P1: "高", P2: "中", P3: "低" };
+  return labels[value] ?? "未设置";
+}
 const STATUSES: FeedbackStatus[] = ["pending", "processing", "done"];
 const PRIORITIES = ["P0", "P1", "P2", "P3"] as const;
 const TYPES: FeedbackType[] = ["page", "data", "feature", "other"];
 
 export default function AdminFeedbackPage() {
-  const { uiLang, handleUiLangChange } = useUiLang();
-  const T = (key: string, params?: Record<string, string | number>) => t(uiLang, key, params);
+  const T = (key: string, params?: Record<string, string | number>) => t("zh", key, params);
   const [records, setRecords] = useState<FeedbackRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +68,7 @@ export default function AdminFeedbackPage() {
     } finally {
       setLoading(false);
     }
-  }, [priorityFilter, search, statusFilter, typeFilter, uiLang]);
+  }, [priorityFilter, search, statusFilter, typeFilter]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -79,8 +81,7 @@ export default function AdminFeedbackPage() {
         body: JSON.stringify(changes),
       });
       if (!response.ok) {
-        const detail = await response.json().catch(() => null);
-        throw new Error(typeof detail?.detail === "string" ? detail.detail : T("feedback.admin.statusChangeFailed"));
+        throw new Error(T("feedback.admin.statusChangeFailed"));
       }
       const updated: FeedbackRecord = await response.json();
       setRecords((prev) => prev.map((r) => (r.id === id ? updated : r)));
@@ -94,7 +95,7 @@ export default function AdminFeedbackPage() {
     if (!iso) return "—";
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return iso;
-    return d.toLocaleString(localeForLang(uiLang), {
+    return d.toLocaleString("zh-CN", {
       year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
     });
   }
@@ -106,10 +107,9 @@ export default function AdminFeedbackPage() {
       <header className="border-b border-border bg-surface">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-5 md:px-6">
           <div className="flex items-center gap-4">
-            <Link href="/" className="text-sm text-secondary transition-colors hover:text-ink">{T("feedback.admin.back")}</Link>
+            <Link href="/zh" className="text-sm text-secondary transition-colors hover:text-ink">{T("feedback.admin.back")}</Link>
             <h1 className="text-xl font-semibold tracking-tight text-ink md:text-2xl">{T("feedback.admin.title")}</h1>
           </div>
-          <LanguageSelector lang={uiLang} onChange={handleUiLangChange} />
         </div>
       </header>
 
@@ -128,7 +128,7 @@ export default function AdminFeedbackPage() {
             </select>
             <select value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value as "" | FeedbackRecord["priority"])} className={selectClasses}>
               <option value="">{T("feedback.admin.allPriorities")}</option>
-              {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
+              {PRIORITIES.map((p) => <option key={p} value={p}>{formatPriority(p)}</option>)}
             </select>
             <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as "" | FeedbackType)} className={selectClasses}>
               <option value="">{T("feedback.admin.allTypes")}</option>
@@ -168,7 +168,7 @@ export default function AdminFeedbackPage() {
                       </td>
                       <td className="px-3 py-4">
                         <select value={r.priority} onChange={(e) => updateFeedback(r.id, { priority: e.target.value })} className={selectClasses}>
-                          {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
+                          {PRIORITIES.map((p) => <option key={p} value={p}>{formatPriority(p)}</option>)}
                         </select>
                       </td>
                       <td className="px-3 py-4">

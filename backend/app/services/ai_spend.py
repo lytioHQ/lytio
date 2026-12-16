@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping
 
-from sqlalchemy import case, func, select, text, update
+from sqlalchemy import and_, case, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.ai_usage_event import AiUsageEvent
@@ -246,6 +246,25 @@ class AiSpendGuard:
         return case(
             (AiUsageEvent.estimated_cost_micros.isnot(None), AiUsageEvent.estimated_cost_micros),
             else_=AiUsageEvent.reserved_cost_micros,
+        )
+
+    @staticmethod
+    def _report_token_expr():
+        has_reported_usage = and_(
+            AiUsageEvent.status.in_(("completed", "failed")),
+            AiUsageEvent.prompt_tokens.isnot(None),
+            AiUsageEvent.completion_tokens.isnot(None),
+        )
+        return case(
+            (has_reported_usage, AiUsageEvent.prompt_tokens + AiUsageEvent.completion_tokens),
+            else_=0,
+        )
+
+    @staticmethod
+    def _report_reserved_token_expr():
+        return case(
+            (AiUsageEvent.status == "reserved", AiUsageEvent.reserved_total_tokens),
+            else_=0,
         )
 
     @staticmethod
@@ -799,25 +818,28 @@ async def get_ai_usage_report(db: AsyncSession, *, days: int = 7) -> dict[str, A
     day_start = shanghai_day_start_utc(now)
     month_start = shanghai_month_start_utc(now)
     window_start = now - timedelta(days=max(1, min(days, 90)))
-    cost_expr = AiSpendGuard._cost_expr()
-    token_expr = AiSpendGuard._token_expr()
+    report_token_expr = AiSpendGuard._report_token_expr()
+    reserved_token_expr = AiSpendGuard._report_reserved_token_expr()
+    report_cost_expr = case((AiUsageEvent.status.in_(_METERED_STATUSES), AiSpendGuard._cost_expr()), else_=0)
 
     async def _summary(since: datetime) -> dict[str, int]:
         row = (
             await db.execute(
                 select(
                     func.count(),
-                    func.coalesce(func.sum(token_expr), 0),
-                    func.coalesce(func.sum(cost_expr), 0),
+                    func.coalesce(func.sum(report_token_expr), 0),
+                    func.coalesce(func.sum(reserved_token_expr), 0),
+                    func.coalesce(func.sum(report_cost_expr), 0),
                 )
                 .select_from(AiUsageEvent)
-                .where(AiUsageEvent.created_at >= since)
+                .where(AiUsageEvent.created_at >= since, AiUsageEvent.status.in_(_METERED_STATUSES))
             )
         ).one()
         return {
             "requests": int(row[0]),
             "tokens": int(row[1]),
-            "estimated_cost_micros": int(row[2]),
+            "reserved_tokens": int(row[2]),
+            "estimated_cost_micros": int(row[3]),
         }
 
     rows = (
@@ -829,8 +851,9 @@ async def get_ai_usage_report(db: AsyncSession, *, days: int = 7) -> dict[str, A
                 func.count(),
                 func.coalesce(func.sum(AiUsageEvent.prompt_tokens), 0),
                 func.coalesce(func.sum(AiUsageEvent.completion_tokens), 0),
-                func.coalesce(func.sum(token_expr), 0),
-                func.coalesce(func.sum(cost_expr), 0),
+                func.coalesce(func.sum(report_token_expr), 0),
+                func.coalesce(func.sum(reserved_token_expr), 0),
+                func.coalesce(func.sum(report_cost_expr), 0),
                 func.max(AiUsageEvent.created_at),
             )
             .where(AiUsageEvent.created_at >= window_start)
@@ -846,7 +869,7 @@ async def get_ai_usage_report(db: AsyncSession, *, days: int = 7) -> dict[str, A
     user_info = {r[0]: r for r in user_rows}
 
     aggregated: dict[int, dict[str, Any]] = {}
-    for user_id, model, status, count, prompt, completion, tokens, cost, last_at in rows:
+    for user_id, model, status, count, prompt, completion, tokens, reserved_tokens, cost, last_at in rows:
         entry = aggregated.setdefault(
             user_id,
             {
@@ -861,6 +884,7 @@ async def get_ai_usage_report(db: AsyncSession, *, days: int = 7) -> dict[str, A
                     "prompt_tokens": 0,
                     "completion_tokens": 0,
                     "tokens": 0,
+                    "reserved_tokens": 0,
                     "estimated_cost_micros": 0,
                 },
                 "last_request_at": None,
@@ -870,20 +894,23 @@ async def get_ai_usage_report(db: AsyncSession, *, days: int = 7) -> dict[str, A
         bucket = models.setdefault(
             model,
             {"completed": 0, "failed": 0, "rejected": 0, "reserved": 0, "prompt_tokens": 0,
-             "completion_tokens": 0, "tokens": 0, "estimated_cost_micros": 0, "last_request_at": None},
+             "completion_tokens": 0, "tokens": 0, "reserved_tokens": 0, "estimated_cost_micros": 0, "last_request_at": None},
         )
         bucket[status] = bucket.get(status, 0) + int(count)
         bucket["prompt_tokens"] += int(prompt)
         bucket["completion_tokens"] += int(completion)
         bucket["tokens"] += int(tokens)
+        bucket["reserved_tokens"] += int(reserved_tokens)
         bucket["estimated_cost_micros"] += int(cost)
         if bucket["last_request_at"] is None or (last_at and last_at > bucket["last_request_at"]):
             bucket["last_request_at"] = last_at
         totals = entry["totals"]
-        totals["requests"] += int(count)
+        if status in _METERED_STATUSES:
+            totals["requests"] += int(count)
         totals["prompt_tokens"] += int(prompt)
         totals["completion_tokens"] += int(completion)
         totals["tokens"] += int(tokens)
+        totals["reserved_tokens"] += int(reserved_tokens)
         totals["estimated_cost_micros"] += int(cost)
         if entry["last_request_at"] is None or (last_at and last_at > entry["last_request_at"]):
             entry["last_request_at"] = last_at

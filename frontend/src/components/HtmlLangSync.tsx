@@ -11,9 +11,13 @@ import { useInitialUiLang } from "@/lib/InitialUiLangContext";
 export default function HtmlLangSync() {
   const initialUiLang = useInitialUiLang();
   useEffect(() => {
-    // Explicit language routes own their language; the stored preference must
-    // not override the URL-declared locale after hydration.
-    if (/^\/(zh|en)(\/|$)/.test(window.location.pathname)) return;
+    // Explicit language routes own their language; the URL-declared locale
+    // wins over the stored preference after hydration.
+    const urlLocale = window.location.pathname.match(/^\/(zh|en|ja|de)(?=\/|$)/)?.[1];
+    if (urlLocale) {
+      document.documentElement.lang = urlLocale;
+      return;
+    }
     document.documentElement.lang = initialUiLang;
   }, [initialUiLang]);
   return null;
