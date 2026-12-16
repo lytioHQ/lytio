@@ -26,6 +26,10 @@ async def get_current_user(
     user = await auth_service.get_user_by_id(db, user_id)
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
+    if user.banned_at is not None:
+        # Enforced for every authenticated request, so an existing session
+        # cannot keep calling AI or any other API after a ban.
+        raise HTTPException(status_code=403, detail="account_banned")
     return user
 
 
