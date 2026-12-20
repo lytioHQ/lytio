@@ -12,6 +12,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.services.ai_spend import (
+    AiModelPriceSnapshot,
     AiSpendDenied,
     AiSpendGuard,
     AiSpendReservation,
@@ -116,6 +117,21 @@ def test_admin_report_token_expressions_separate_usage_and_reservations():
     assert "reserved_total_tokens" in reserved_sql and "reserved" in reserved_sql
 
 
+def snapshot_prices() -> AiModelPriceSnapshot:
+    return AiModelPriceSnapshot(
+        cached_input_price_micros=1_000_000,
+        input_miss_price_micros=1_000_000,
+        output_price_micros=1_000_000,
+    )
+
+
+def install_price_loader(guard: AiSpendGuard, snapshot: AiModelPriceSnapshot | None) -> None:
+    async def load_active_price(_model: str):
+        return snapshot
+
+    guard._load_active_price = load_active_price  # type: ignore[method-assign]
+
+
 def test_ai_defaults_fail_closed():
     policy = load_policy(env={})
     assert policy.ai_enabled is False
@@ -168,6 +184,7 @@ def test_model_price_missing_fails_closed_when_enabled():
     )
     session = FakeSession([0] * 10)
     guard = AiSpendGuard(session, policy)
+    install_price_loader(guard, None)
     with raise_denied() as catcher:
         asyncio.run(
             guard.authorize(
@@ -194,6 +211,7 @@ def test_user_token_budget_fails_closed_at_boundary():
     )
     session = FakeSession([0] * 10)
     guard = AiSpendGuard(session, policy)
+    install_price_loader(guard, snapshot_prices())
 
     async def usage(*, user_id: int | None, cutoff: Any, model: str | None = None):
         return 0, 990, 0
@@ -251,6 +269,9 @@ def test_complete_failure_marks_reservation_failed_without_double_settlement():
         model="deepseek-v4-pro",
         request_kind="test",
         reserved_total_tokens=2048,
+        cached_input_price_micros=5_000_000,
+        input_miss_price_micros=5_000_000,
+        output_price_micros=5_000_000,
     )
 
     asyncio.run(
@@ -271,6 +292,9 @@ def test_complete_missing_usage_keeps_conservative_reserved_cost():
         id=1,
         status="reserved",
         reserved_total_tokens=2048,
+        cached_input_price_micros=5_000_000,
+        input_miss_price_micros=5_000_000,
+        output_price_micros=5_000_000,
         reserved_cost_micros=500,
         prompt_tokens=None,
         completion_tokens=None,
@@ -288,6 +312,9 @@ def test_complete_missing_usage_keeps_conservative_reserved_cost():
         model="deepseek-v4-pro",
         request_kind="test",
         reserved_total_tokens=2048,
+        cached_input_price_micros=5_000_000,
+        input_miss_price_micros=5_000_000,
+        output_price_micros=5_000_000,
     )
 
     asyncio.run(guard.complete(reservation, metadata=None))
@@ -304,6 +331,9 @@ def test_complete_actual_usage_can_exceed_reservation_cost():
         id=1,
         status="reserved",
         reserved_total_tokens=100,
+        cached_input_price_micros=1_000_000,
+        input_miss_price_micros=1_000_000,
+        output_price_micros=1_000_000,
         reserved_cost_micros=100,
         prompt_tokens=None,
         completion_tokens=None,
@@ -324,6 +354,9 @@ def test_complete_actual_usage_can_exceed_reservation_cost():
         model="deepseek-v4-pro",
         request_kind="test",
         reserved_total_tokens=100,
+        cached_input_price_micros=1_000_000,
+        input_miss_price_micros=1_000_000,
+        output_price_micros=1_000_000,
     )
 
     asyncio.run(
@@ -345,6 +378,9 @@ def test_complete_zero_calculated_cost_is_preserved():
         id=1,
         status="reserved",
         reserved_total_tokens=100,
+        cached_input_price_micros=1_000_000,
+        input_miss_price_micros=1_000_000,
+        output_price_micros=1_000_000,
         reserved_cost_micros=500,
         prompt_tokens=None,
         completion_tokens=None,
@@ -365,6 +401,9 @@ def test_complete_zero_calculated_cost_is_preserved():
         model="deepseek-v4-pro",
         request_kind="test",
         reserved_total_tokens=100,
+        cached_input_price_micros=1_000_000,
+        input_miss_price_micros=1_000_000,
+        output_price_micros=1_000_000,
     )
 
     asyncio.run(
@@ -380,11 +419,14 @@ def test_complete_zero_calculated_cost_is_preserved():
     assert session.commits == 1
 
 
-def test_complete_unavailable_price_falls_back_to_reserved_cost():
+def test_complete_uses_authorize_snapshot_prices_not_reserved_cost():
     event = SimpleNamespace(
         id=1,
         status="reserved",
         reserved_total_tokens=100,
+        cached_input_price_micros=1_000_000,
+        input_miss_price_micros=1_000_000,
+        output_price_micros=1_000_000,
         reserved_cost_micros=500,
         prompt_tokens=None,
         completion_tokens=None,
@@ -402,6 +444,9 @@ def test_complete_unavailable_price_falls_back_to_reserved_cost():
         model="deepseek-v4-pro",
         request_kind="test",
         reserved_total_tokens=100,
+        cached_input_price_micros=1_000_000,
+        input_miss_price_micros=1_000_000,
+        output_price_micros=1_000_000,
     )
 
     asyncio.run(
@@ -413,7 +458,103 @@ def test_complete_unavailable_price_falls_back_to_reserved_cost():
 
     assert event.status == "completed"
     assert event.total_tokens == 30
-    assert event.estimated_cost_micros == 500
+    # (10 miss + 20 output) x 1.00 USD/1M = 30 micros; the 500 reserved-cost
+    # fallback must NOT be used when real usage is available.
+    assert event.estimated_cost_micros == 30
+    assert session.commits == 1
+
+
+def test_complete_cache_hit_tokens_are_priced_at_cached_rate():
+    event = SimpleNamespace(
+        id=1,
+        status="reserved",
+        reserved_total_tokens=100,
+        cached_input_price_micros=100_000,
+        input_miss_price_micros=1_000_000,
+        output_price_micros=2_000_000,
+        reserved_cost_micros=500,
+        prompt_tokens=None,
+        completion_tokens=None,
+        total_tokens=None,
+        usage_missing=False,
+        estimated_cost_micros=None,
+        completed_at=None,
+        updated_at=None,
+    )
+    session = EventSession(event)
+    guard = AiSpendGuard(session, load_policy(env={}))
+    reservation = AiSpendReservation(
+        event_id=1,
+        user_id=1,
+        model="deepseek-v4-pro",
+        request_kind="test",
+        reserved_total_tokens=100,
+        cached_input_price_micros=100_000,
+        input_miss_price_micros=1_000_000,
+        output_price_micros=2_000_000,
+    )
+
+    asyncio.run(
+        guard.complete(
+            reservation,
+            metadata={
+                "prompt_tokens": 1_000_000,
+                "completion_tokens": 500_000,
+                "prompt_cache_hit_tokens": 800_000,
+            },
+        )
+    )
+
+    assert event.status == "completed"
+    assert event.prompt_cache_hit_tokens == 800_000
+    assert event.prompt_cache_miss_tokens == 200_000
+    # miss 200_000 x 1.00 + hit 800_000 x 0.10 + out 500_000 x 2.00 (USD/1M)
+    assert event.estimated_cost_micros == 200_000 + 80_000 + 1_000_000
+    assert session.commits == 1
+
+
+def test_complete_without_cache_metadata_treats_all_prompt_as_miss():
+    event = SimpleNamespace(
+        id=1,
+        status="reserved",
+        reserved_total_tokens=100,
+        cached_input_price_micros=100_000,
+        input_miss_price_micros=1_000_000,
+        output_price_micros=2_000_000,
+        reserved_cost_micros=500,
+        prompt_tokens=None,
+        completion_tokens=None,
+        total_tokens=None,
+        usage_missing=False,
+        estimated_cost_micros=None,
+        completed_at=None,
+        updated_at=None,
+    )
+    session = EventSession(event)
+    guard = AiSpendGuard(session, load_policy(env={}))
+    reservation = AiSpendReservation(
+        event_id=1,
+        user_id=1,
+        model="deepseek-v4-pro",
+        request_kind="test",
+        reserved_total_tokens=100,
+        cached_input_price_micros=100_000,
+        input_miss_price_micros=1_000_000,
+        output_price_micros=2_000_000,
+    )
+
+    asyncio.run(
+        guard.complete(
+            reservation,
+            metadata={"prompt_tokens": 1_000_000, "completion_tokens": 500_000},
+        )
+    )
+
+    assert event.prompt_cache_hit_tokens == 0
+    assert event.prompt_cache_miss_tokens == 1_000_000
+    # No cache split reported: the whole prompt is priced at the miss rate
+    # and the explicit 0/total split is stored for traceability.
+    assert event.estimated_cost_micros == 1_000_000 + 1_000_000
     assert session.commits == 1
 
 
@@ -422,6 +563,9 @@ def test_complete_ignores_already_completed_event():
         id=1,
         status="completed",
         reserved_total_tokens=100,
+        cached_input_price_micros=1_000_000,
+        input_miss_price_micros=1_000_000,
+        output_price_micros=1_000_000,
         reserved_cost_micros=500,
         prompt_tokens=1,
         completion_tokens=2,
@@ -439,6 +583,9 @@ def test_complete_ignores_already_completed_event():
         model="deepseek-v4-pro",
         request_kind="test",
         reserved_total_tokens=100,
+        cached_input_price_micros=1_000_000,
+        input_miss_price_micros=1_000_000,
+        output_price_micros=1_000_000,
     )
 
     asyncio.run(guard.complete(reservation, metadata=None))
@@ -457,6 +604,9 @@ def test_fail_ignores_already_failed_event():
         id=1,
         status="failed",
         reserved_total_tokens=100,
+        cached_input_price_micros=1_000_000,
+        input_miss_price_micros=1_000_000,
+        output_price_micros=1_000_000,
         reserved_cost_micros=500,
         prompt_tokens=None,
         completion_tokens=None,
@@ -474,6 +624,9 @@ def test_fail_ignores_already_failed_event():
         model="deepseek-v4-pro",
         request_kind="test",
         reserved_total_tokens=100,
+        cached_input_price_micros=1_000_000,
+        input_miss_price_micros=1_000_000,
+        output_price_micros=1_000_000,
     )
 
     asyncio.run(guard.fail(reservation))
@@ -491,6 +644,9 @@ def test_complete_does_not_override_failed_event():
         id=1,
         status="failed",
         reserved_total_tokens=100,
+        cached_input_price_micros=1_000_000,
+        input_miss_price_micros=1_000_000,
+        output_price_micros=1_000_000,
         reserved_cost_micros=500,
         prompt_tokens=None,
         completion_tokens=None,
@@ -508,6 +664,9 @@ def test_complete_does_not_override_failed_event():
         model="deepseek-v4-pro",
         request_kind="test",
         reserved_total_tokens=100,
+        cached_input_price_micros=1_000_000,
+        input_miss_price_micros=1_000_000,
+        output_price_micros=1_000_000,
     )
 
     asyncio.run(
@@ -530,6 +689,9 @@ def test_fail_does_not_override_completed_event():
         id=1,
         status="completed",
         reserved_total_tokens=100,
+        cached_input_price_micros=1_000_000,
+        input_miss_price_micros=1_000_000,
+        output_price_micros=1_000_000,
         reserved_cost_micros=500,
         prompt_tokens=1,
         completion_tokens=2,
@@ -547,6 +709,9 @@ def test_fail_does_not_override_completed_event():
         model="deepseek-v4-pro",
         request_kind="test",
         reserved_total_tokens=100,
+        cached_input_price_micros=1_000_000,
+        input_miss_price_micros=1_000_000,
+        output_price_micros=1_000_000,
     )
 
     asyncio.run(guard.fail(reservation))
@@ -568,6 +733,7 @@ def test_budget_not_configured_fails_closed_when_enabled():
     )
     session = FakeSession([0] * 12)
     guard = AiSpendGuard(session, policy)
+    install_price_loader(guard, snapshot_prices())
     with raise_denied() as catcher:
         asyncio.run(
             guard.authorize(
@@ -592,6 +758,7 @@ def test_user_daily_budget_hard_cap():
     )
     session = FakeSession([0] * 12)
     guard = AiSpendGuard(session, policy)
+    install_price_loader(guard, snapshot_prices())
 
     async def window_cost(*, user_id: int | None, since: Any) -> int:
         # User window is at the daily cap; global windows stay at zero.
@@ -622,6 +789,7 @@ def test_global_daily_budget_hard_cap():
     )
     session = FakeSession([0] * 12)
     guard = AiSpendGuard(session, policy)
+    install_price_loader(guard, snapshot_prices())
 
     async def window_cost(*, user_id: int | None, since: Any) -> int:
         # Global window is at the daily cap; the user's own window is clean.
@@ -652,6 +820,7 @@ def test_global_monthly_budget_hard_cap():
     )
     session = FakeSession([0] * 12)
     guard = AiSpendGuard(session, policy)
+    install_price_loader(guard, snapshot_prices())
     now = datetime.now(timezone.utc)
     day_start = shanghai_day_start_utc(now)
     month_start = shanghai_month_start_utc(now)
@@ -698,6 +867,7 @@ def test_user_ai_paused_denied():
     )
     session = FakeSession([0] * 12)
     guard = AiSpendGuard(session, policy)
+    install_price_loader(guard, snapshot_prices())
     paused_at = datetime.now(timezone.utc)
 
     async def controls(_user_id: int):
@@ -728,6 +898,7 @@ def test_account_banned_denied():
     )
     session = FakeSession([0] * 12)
     guard = AiSpendGuard(session, policy)
+    install_price_loader(guard, snapshot_prices())
     banned_at = datetime.now(timezone.utc)
 
     async def controls(_user_id: int):

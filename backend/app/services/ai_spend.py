@@ -8,7 +8,6 @@ deployment configuration; this module never hard-codes a production price.
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 from dataclasses import dataclass
@@ -19,6 +18,7 @@ from sqlalchemy import and_, case, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.ai_usage_event import AiUsageEvent
+from app.models.ai_model_price import AiModelPrice
 from app.models.user import User
 
 
@@ -42,7 +42,6 @@ class AiSpendPolicy:
     global_request_window_seconds: int
     global_token_limit: int
     global_budget_micros: int | None
-    model_prices_micros_per_1m: Mapping[str, int]
     user_daily_budget_micros: int | None
     global_daily_budget_micros: int | None
     global_monthly_budget_micros: int | None
@@ -55,6 +54,19 @@ class AiSpendReservation:
     model: str
     request_kind: str
     reserved_total_tokens: int
+    cached_input_price_micros: int
+    input_miss_price_micros: int
+    output_price_micros: int
+
+
+@dataclass(frozen=True)
+class AiModelPriceSnapshot:
+    """Prices captured at authorize time; settlement always uses this
+    snapshot so later price edits never re-cost historical requests."""
+
+    cached_input_price_micros: int
+    input_miss_price_micros: int
+    output_price_micros: int
 
 
 class AiSpendDenied(Exception):
@@ -105,27 +117,6 @@ def _budget_micros(value: str | None) -> int | None:
     return int(amount * 1_000_000)
 
 
-def _model_prices(value: str | None) -> dict[str, int]:
-    if not value:
-        return {}
-    try:
-        raw = json.loads(value)
-    except (json.JSONDecodeError, TypeError):
-        return {}
-    if not isinstance(raw, dict):
-        return {}
-    prices: dict[str, int] = {}
-    for model, price in raw.items():
-        try:
-            amount = float(price)
-        except (TypeError, ValueError):
-            continue
-        if amount < 0:
-            continue
-        prices[str(model).strip().lower()] = int(amount * 1_000_000)
-    return prices
-
-
 def load_policy(env: Mapping[str, str] | None = None) -> AiSpendPolicy:
     return AiSpendPolicy(
         ai_enabled=_enabled(_env(env, "AI_ENABLED")),
@@ -144,9 +135,6 @@ def load_policy(env: Mapping[str, str] | None = None) -> AiSpendPolicy:
         user_daily_budget_micros=_budget_micros(_env(env, "AI_USER_DAILY_BUDGET_USD")),
         global_daily_budget_micros=_budget_micros(_env(env, "AI_GLOBAL_DAILY_BUDGET_USD")),
         global_monthly_budget_micros=_budget_micros(_env(env, "AI_GLOBAL_MONTHLY_BUDGET_USD")),
-        model_prices_micros_per_1m=_model_prices(
-            _env(env, "AI_MODEL_PRICES_USD_PER_1M_TOKENS")
-        ),
     )
 
 
@@ -170,10 +158,10 @@ def shanghai_month_start_utc(now: datetime) -> datetime:
     return local.replace(day=1, hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
 
 
-def _cost_micros(price: int | None, tokens: int) -> int | None:
-    if price is None:
-        return None
-    return int((tokens / 1_000_000) * price)
+def _component_cost(tokens: int, price_micros_per_1m: int) -> int:
+    """Integer micros for a token bucket, rounded UP per component so cost
+    estimates are conservative for budget accounting (never underestimate)."""
+    return (tokens * price_micros_per_1m + 999_999) // 1_000_000
 
 
 class AiSpendGuard:
@@ -349,13 +337,6 @@ class AiSpendGuard:
         if token_count + reserved_tokens > self.policy.global_token_limit:
             raise AiSpendDenied("global_token_budget", "AI service budget exhausted", 429)
         if self.policy.global_budget_micros is not None:
-            price = self.policy.model_prices_micros_per_1m.get(model.lower())
-            if price is None:
-                raise AiSpendDenied(
-                    "budget_pricing_unavailable",
-                    "AI service is temporarily unavailable",
-                    503,
-                )
             if cost_count + reserved_cost > self.policy.global_budget_micros:
                 raise AiSpendDenied("global_cost_budget", "AI service budget exhausted", 429)
 
@@ -387,6 +368,24 @@ class AiSpendGuard:
             .where(*conditions)
         )
         return int(result.scalar_one() or 0)
+
+    async def _load_active_price(self, model: str) -> AiModelPriceSnapshot | None:
+        """Load the active admin-configured price for a model; None when no
+        active configuration exists (fail-closed at authorize time)."""
+        row = (
+            await self.db.execute(
+                select(AiModelPrice)
+                .where(func.lower(AiModelPrice.model_api_id) == model.lower())
+                .where(AiModelPrice.is_active.is_(True))
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            return None
+        return AiModelPriceSnapshot(
+            cached_input_price_micros=int(row.cached_input_price_micros),
+            input_miss_price_micros=int(row.input_miss_price_micros),
+            output_price_micros=int(row.output_price_micros),
+        )
 
     async def _assert_user_daily_budget(
         self,
@@ -463,8 +462,8 @@ class AiSpendGuard:
 
         now = datetime.now(timezone.utc)
         try:
-            price = self.policy.model_prices_micros_per_1m.get(model.lower())
-            if price is None:
+            snapshot = await self._load_active_price(model)
+            if snapshot is None:
                 raise AiSpendDenied(
                     "model_price_missing",
                     "AI service is temporarily unavailable",
@@ -500,7 +499,12 @@ class AiSpendGuard:
                     "AI usage is paused for this account",
                     403,
                 )
-            reserved_cost = _cost_micros(price, reserved_tokens) or 0
+            # Reservation happens before the provider call, so the cached vs
+            # miss split is unknown: reserve at the most expensive per-token price.
+            reserved_cost = _component_cost(
+                reserved_tokens,
+                max(snapshot.input_miss_price_micros, snapshot.output_price_micros),
+            )
             await self._acquire_postgres_locks(user_id)
             await self._assert_user_budget(
                 user_id=user_id,
@@ -532,6 +536,9 @@ class AiSpendGuard:
                 request_kind=request_kind,
                 status="reserved",
                 reserved_total_tokens=reserved_tokens,
+                price_cached_input_micros=snapshot.cached_input_price_micros,
+                price_input_miss_micros=snapshot.input_miss_price_micros,
+                price_output_micros=snapshot.output_price_micros,
                 usage_missing=False,
                 reserved_cost_micros=reserved_cost,
             )
@@ -572,6 +579,9 @@ class AiSpendGuard:
             model=model,
             request_kind=request_kind,
             reserved_total_tokens=reserved_tokens,
+            cached_input_price_micros=snapshot.cached_input_price_micros,
+            input_miss_price_micros=snapshot.input_miss_price_micros,
+            output_price_micros=snapshot.output_price_micros,
         )
 
     @staticmethod
@@ -586,6 +596,16 @@ class AiSpendGuard:
         if not isinstance(total, int) or total < 0:
             total = prompt + completion
         return prompt, completion
+
+    @staticmethod
+    def cache_split_from_metadata(metadata: Mapping[str, Any] | None, prompt_tokens: int) -> tuple[int, int]:
+        """Split prompt tokens into (cache_hit, cache_miss). When the provider
+        does not report the split, everything counts as cache miss so costs
+        are estimated conservatively at the miss price."""
+        hit = metadata.get("prompt_cache_hit_tokens") if metadata else None
+        if isinstance(hit, int) and 0 <= hit <= prompt_tokens:
+            return hit, prompt_tokens - hit
+        return 0, prompt_tokens
 
     async def complete(
         self,
@@ -603,14 +623,21 @@ class AiSpendGuard:
                     extra={"event": "ai_spend", "user_id": reservation.user_id},
                 )
                 return
-            price = self.policy.model_prices_micros_per_1m.get(reservation.model.lower())
             total_tokens = reservation.reserved_total_tokens
             estimated_cost = event.reserved_cost_micros
+            cached_tokens = None
+            miss_tokens = None
             if not usage_missing:
                 total_tokens = (prompt_tokens or 0) + (completion_tokens or 0)
-                calculated_cost = _cost_micros(price, total_tokens)
-                if calculated_cost is not None:
-                    estimated_cost = calculated_cost
+                cached_tokens, miss_tokens = self.cache_split_from_metadata(metadata, prompt_tokens or 0)
+                # Settlement uses the price snapshot captured at authorize time,
+    # so later price edits never re-cost historical requests. Rounding is
+    # per-component and conservative (UP) for budget safety.
+                estimated_cost = (
+                    _component_cost(miss_tokens, reservation.input_miss_price_micros)
+                    + _component_cost(cached_tokens, reservation.cached_input_price_micros)
+                    + _component_cost(completion_tokens or 0, reservation.output_price_micros)
+                )
             settled_at = datetime.now(timezone.utc)
             transitioned = await self._transition_reserved_event(
                 event,
@@ -619,6 +646,8 @@ class AiSpendGuard:
                     "prompt_tokens": prompt_tokens,
                     "completion_tokens": completion_tokens,
                     "total_tokens": total_tokens,
+                    "prompt_cache_hit_tokens": cached_tokens,
+                    "prompt_cache_miss_tokens": miss_tokens,
                     "usage_missing": usage_missing,
                     "estimated_cost_micros": estimated_cost,
                     "completed_at": settled_at,

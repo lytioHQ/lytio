@@ -46,6 +46,39 @@ const TEXT = {
     actionFailed: "操作失败",
     noUsage: "当前时间范围内没有 AI 调用记录",
     reload: "刷新",
+    priceSection: "模型价格设置",
+    priceUnitNote: "价格单位统一为 USD / 1M tokens；仅用于费用估算与预算计量，不会改变实际调用的模型。",
+    modelName: "模型名称",
+    apiId: "API 模型标识",
+    cachedInputPrice: "缓存命中输入价",
+    missInputPrice: "未命中输入价",
+    outputPrice: "输出价",
+    priceStatus: "状态",
+    priceActive: "生效中",
+    priceInactive: "已停用",
+    version: "版本",
+    updatedAt: "最近更新",
+    updatedBy: "修改人",
+    actions: "操作",
+    edit: "编辑",
+    deactivate: "停用",
+    activate: "启用",
+    addPrice: "新增模型价格",
+    editPrice: "编辑模型价格",
+    savePrice: "保存",
+    cancel: "取消",
+    reasonField: "变更原因（写入审计记录）",
+    confirmSave: "请确认以下变更：",
+    confirmDeactivate: "确认停用该模型价格？停用后该模型的新 AI 请求将被拒绝。",
+    confirmActivate: "确认启用该模型价格？",
+    savedOk: "保存成功",
+    versionConflict: "该价格已被其他管理员修改（版本冲突），请刷新后重试。",
+    duplicateApiId: "已存在相同 API 标识的生效价格。",
+    requiredField: "请完整填写所有字段。",
+    invalidNumber: "价格必须为大于 0 的数字（USD / 1M tokens）。",
+    history: "修改历史",
+    noHistory: "暂无修改记录",
+    noPrices: "尚未配置任何模型价格",
   },
   en: {
     title: "AI Usage Monitor",
@@ -194,6 +227,54 @@ interface UsageReport {
   users: UsageUser[];
 }
 
+interface PriceRow {
+  id: number;
+  model_api_id: string;
+  display_name: string;
+  cached_input_price_micros: number;
+  input_miss_price_micros: number;
+  output_price_micros: number;
+  is_active: boolean;
+  version: number;
+  updated_at: string | null;
+  updated_by_email: string | null;
+}
+
+interface PriceHistoryRow {
+  model_api_id: string;
+  display_name: string;
+  cached_input_price_micros: number;
+  input_miss_price_micros: number;
+  output_price_micros: number;
+  is_active: boolean;
+  version: number;
+  change_type: string;
+  changed_by_email: string | null;
+  changed_at: string | null;
+}
+
+interface PriceFormState {
+  id: number | null;
+  version: number;
+  model_api_id: string;
+  display_name: string;
+  cached: string;
+  miss: string;
+  out: string;
+  is_active: boolean;
+}
+
+const EMPTY_PRICE_FORM: PriceFormState = {
+  id: null,
+  version: 0,
+  model_api_id: "",
+  display_name: "",
+  cached: "",
+  miss: "",
+  out: "",
+  is_active: true,
+};
+
 function formatAlert(alert: string): string {
   const [code, first, second] = alert.split(":");
   switch (code) {
@@ -218,17 +299,27 @@ export default function AdminAiSpendPage() {
   const [report, setReport] = useState<UsageReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [prices, setPrices] = useState<PriceRow[]>([]);
+  const [history, setHistory] = useState<PriceHistoryRow[]>([]);
+  const [priceForm, setPriceForm] = useState<PriceFormState | null>(null);
+  const [priceMessage, setPriceMessage] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const response = await apiFetch(`${API}/api/admin/ai-spend/usage?days=${days}`);
-      if (response.status === 401 || response.status === 403) {
+      const [usageRes, pricesRes, historyRes] = await Promise.all([
+        apiFetch(`${API}/api/admin/ai-spend/usage?days=${days}`),
+        apiFetch(`${API}/api/admin/ai-model-prices`),
+        apiFetch(`${API}/api/admin/ai-model-prices/history?limit=20`),
+      ]);
+      if (usageRes.status === 401 || usageRes.status === 403) {
         throw new Error(TEXT.zh.unauthorized);
       }
-      if (!response.ok) throw new Error(TEXT.zh.error);
-      setReport(await response.json());
+      if (!usageRes.ok) throw new Error(TEXT.zh.error);
+      setReport(await usageRes.json());
+      if (pricesRes.ok) setPrices((await pricesRes.json()).prices ?? []);
+      if (historyRes.ok) setHistory((await historyRes.json()).history ?? []);
     } catch (e) {
       setError(e instanceof Error ? e.message : TEXT.zh.error);
     } finally {
@@ -237,6 +328,96 @@ export default function AdminAiSpendPage() {
   }, [days]);
 
   useEffect(() => { load(); }, [load]);
+
+  function usd1m(micros: number | null | undefined): string {
+    if (micros === null || micros === undefined) return "—";
+    return `$${(micros / 1_000_000).toFixed(4)}`;
+  }
+
+  function startNewPrice() { setPriceForm({ ...EMPTY_PRICE_FORM }); setPriceMessage(null); }
+  function startEditPrice(p: PriceRow) {
+    setPriceForm({ id: p.id, version: p.version, model_api_id: p.model_api_id, display_name: p.display_name,
+      cached: (p.cached_input_price_micros / 1_000_000).toString(), miss: (p.input_miss_price_micros / 1_000_000).toString(),
+      out: (p.output_price_micros / 1_000_000).toString(), is_active: p.is_active });
+    setPriceMessage(null);
+  }
+
+  async function savePrice() {
+    if (!priceForm) return;
+    const texts = TEXT.zh;
+    const cached = Number(priceForm.cached);
+    const miss = Number(priceForm.miss);
+    const out = Number(priceForm.out);
+    if (![cached, miss, out].every((v) => Number.isFinite(v) && v > 0)) {
+      setPriceMessage(texts.invalidNumber);
+      return;
+    }
+    const changes: string[] = [];
+    if (priceForm.id === null) {
+      changes.push(`新增 ${priceForm.display_name}（${priceForm.model_api_id}）`);
+      changes.push(`缓存命中 $${cached} / 未命中 $${miss} / 输出 $${out}（USD / 1M tokens）`);
+    } else {
+      const old = prices.find((p) => p.id === priceForm.id);
+      if (old) {
+        if (old.display_name !== priceForm.display_name) changes.push(`名称：${old.display_name} → ${priceForm.display_name}`);
+        if (old.cached_input_price_micros !== Math.round(cached * 1_000_000)) changes.push(`缓存命中：${usd1m(old.cached_input_price_micros)} → $${cached}`);
+        if (old.input_miss_price_micros !== Math.round(miss * 1_000_000)) changes.push(`未命中：${usd1m(old.input_miss_price_micros)} → $${miss}`);
+        if (old.output_price_micros !== Math.round(out * 1_000_000)) changes.push(`输出：${usd1m(old.output_price_micros)} → $${out}`);
+        if (old.is_active !== priceForm.is_active) changes.push(priceForm.is_active ? "状态：停用 → 生效" : "状态：生效 → 停用");
+      } else {
+        changes.push(`更新 ${priceForm.model_api_id}`);
+      }
+      changes.push(`版本：${priceForm.version} → ${priceForm.version + 1}`);
+    }
+    if (!window.confirm(`${texts.confirmSave}\n${changes.join("\n")}`)) return;
+    const reason = window.prompt(texts.reasonField, "") ?? "";
+    try {
+      const response = priceForm.id === null
+        ? await apiFetch(`${API}/api/admin/ai-model-prices`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ model_api_id: priceForm.model_api_id.trim(), display_name: priceForm.display_name.trim(),
+              cached_input_price_usd_per_1m: cached, input_miss_price_usd_per_1m: miss, output_price_usd_per_1m: out }),
+          })
+        : await apiFetch(`${API}/api/admin/ai-model-prices/${priceForm.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ display_name: priceForm.display_name.trim(),
+              cached_input_price_usd_per_1m: cached, input_miss_price_usd_per_1m: miss, output_price_usd_per_1m: out,
+              is_active: priceForm.is_active, expected_version: priceForm.version, reason }),
+          });
+      if (response.status === 409) throw new Error(TEXT.zh.versionConflict);
+      if (response.status === 400) {
+        const detail = await response.json().catch(() => null);
+        throw new Error(detail?.detail === "price_must_be_positive" ? texts.invalidNumber : (detail?.detail === "duplicate_model_api_id" ? texts.duplicateApiId : texts.actionFailed));
+      }
+      if (!response.ok) throw new Error(texts.actionFailed);
+      setPriceForm(null);
+      setPriceMessage(texts.savedOk);
+      await load();
+    } catch (e) {
+      setPriceMessage(e instanceof Error ? e.message : texts.actionFailed);
+    }
+  }
+
+  async function togglePriceActive(p: PriceRow) {
+    const texts = TEXT.zh;
+    if (!window.confirm(p.is_active ? texts.confirmDeactivate : texts.confirmActivate)) return;
+    const reason = window.prompt(texts.reasonField, "") ?? "";
+    try {
+      const response = await apiFetch(`${API}/api/admin/ai-model-prices/${p.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_active: !p.is_active, expected_version: p.version, reason }),
+      });
+      if (response.status === 409) throw new Error(TEXT.zh.versionConflict);
+      if (!response.ok) throw new Error(texts.actionFailed);
+      setPriceMessage(texts.savedOk);
+      await load();
+    } catch (e) {
+      setPriceMessage(e instanceof Error ? e.message : texts.actionFailed);
+    }
+  }
 
   async function mutate(userId: number, action: "ai-pause" | "ban", body: { paused?: boolean; banned?: boolean }) {
     const texts = TEXT.zh;
@@ -307,6 +488,150 @@ export default function AdminAiSpendPage() {
                 ? <p className="mt-2 text-sm text-secondary">{T("noAlerts")}</p>
                 : <ul className="mt-2 space-y-1 text-sm text-warning">{budgets.alerts.map((a) => <li key={a}>{formatAlert(a)}</li>)}</ul>}
             </Card>
+
+            <Card variant="editorial" className="p-6">
+              <h2 className="text-lg font-semibold text-ink">{T("priceSection")}</h2>
+              <p className="mt-1 text-xs text-secondary">{T("priceUnitNote")}</p>
+              <div className="mt-4 flex items-center justify-between gap-3">
+                <span className="text-sm text-secondary">{T("priceStatus")}: {prices.filter((p) => p.is_active).length} {T("priceActive")} / {prices.filter((p) => !p.is_active).length} {T("priceInactive")}</span>
+                <Button onClick={startNewPrice}>{T("addPrice")}</Button>
+              </div>
+              {priceMessage && <p className="mt-3 text-sm font-medium text-ink">{priceMessage}</p>}
+              {prices.length === 0
+                ? <p className="mt-3 text-sm text-secondary">{T("noPrices")}</p>
+                : (
+                  <div className="mt-4 overflow-x-auto">
+                    <table className="w-full min-w-[760px] text-sm">
+                      <thead><tr className="border-b border-border text-left text-caption text-secondary">
+                        <th className="px-3 py-2">{T("modelName")}</th>
+                        <th className="px-3 py-2">{T("apiId")}</th>
+                        <th className="px-3 py-2">{T("cachedInputPrice")}</th>
+                        <th className="px-3 py-2">{T("missInputPrice")}</th>
+                        <th className="px-3 py-2">{T("outputPrice")}</th>
+                        <th className="px-3 py-2">{T("priceStatus")}</th>
+                        <th className="px-3 py-2">{T("version")}</th>
+                        <th className="px-5 py-2">{T("updatedAt")}</th>
+                        <th className="px-5 py-2">{T("actions")}</th>
+                      </tr></thead>
+                      <tbody>
+                        {prices.map((p) => (
+                          <tr key={p.id} className="border-b border-border last:border-none">
+                            <td className="px-3 py-2 font-medium text-ink">{p.display_name}</td>
+                            <td className="px-3 py-2 font-mono text-xs text-secondary">{p.model_api_id}</td>
+                            <td className="px-3 py-2 text-secondary">{usd1m(p.cached_input_price_micros)}</td>
+                            <td className="px-3 py-2 text-secondary">{usd1m(p.input_miss_price_micros)}</td>
+                            <td className="px-3 py-2 text-secondary">{usd1m(p.output_price_micros)}</td>
+                            <td className="px-3 py-2">
+                              <span className={`rounded-full px-2 py-0.5 text-xs ${p.is_active ? "bg-success/10 text-success" : "bg-warning/10 text-warning"}`}>
+                                {p.is_active ? T("priceActive") : T("priceInactive")}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 text-secondary">{p.version}</td>
+                            <td className="px-5 py-2 text-xs text-secondary">
+                              {p.updated_at ? p.updated_at.slice(0, 16).replace("T", " ") : "—"}
+                              {p.updated_by_email ? ` · ${p.updated_by_email}` : ""}
+                            </td>
+                            <td className="px-5 py-2">
+                              <div className="flex gap-2">
+                                <Button variant="secondary" onClick={() => startEditPrice(p)}>{T("edit")}</Button>
+                                <Button variant="secondary" onClick={() => togglePriceActive(p)}>{p.is_active ? T("deactivate") : T("activate")}</Button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+            </Card>
+
+            {priceForm && (
+              <Card variant="editorial" className="p-6">
+                <h2 className="text-lg font-semibold text-ink">{priceForm.id === null ? T("addPrice") : T("editPrice")}</h2>
+                <p className="mt-1 text-xs text-secondary">{T("priceUnitNote")}</p>
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="text-sm text-secondary" htmlFor="price-api-id">{T("apiId")}</label>
+                    <input id="price-api-id" value={priceForm.model_api_id} readOnly={priceForm.id !== null}
+                      onChange={(e) => setPriceForm({ ...priceForm, model_api_id: e.target.value })}
+                      className="mt-1 w-full rounded-control border border-border bg-surface px-3 py-2 text-sm font-mono text-ink" />
+                  </div>
+                  <div>
+                    <label className="text-sm text-secondary" htmlFor="price-display-name">{T("modelName")}</label>
+                    <input id="price-display-name" value={priceForm.display_name}
+                      onChange={(e) => setPriceForm({ ...priceForm, display_name: e.target.value })}
+                      className="mt-1 w-full rounded-control border border-border bg-surface px-3 py-2 text-sm text-ink" />
+                  </div>
+                  <div>
+                    <label className="text-sm text-secondary" htmlFor="price-cached">{T("cachedInputPrice")}（USD / 1M tokens）</label>
+                    <input id="price-cached" type="number" min="0" step="0.000001" value={priceForm.cached}
+                      onChange={(e) => setPriceForm({ ...priceForm, cached: e.target.value })}
+                      className="mt-1 w-full rounded-control border border-border bg-surface px-3 py-2 text-sm text-ink" />
+                  </div>
+                  <div>
+                    <label className="text-sm text-secondary" htmlFor="price-miss">{T("missInputPrice")}（USD / 1M tokens）</label>
+                    <input id="price-miss" type="number" min="0" step="0.000001" value={priceForm.miss}
+                      onChange={(e) => setPriceForm({ ...priceForm, miss: e.target.value })}
+                      className="mt-1 w-full rounded-control border border-border bg-surface px-3 py-2 text-sm text-ink" />
+                  </div>
+                  <div>
+                    <label className="text-sm text-secondary" htmlFor="price-output">{T("outputPrice")}（USD / 1M tokens）</label>
+                    <input id="price-output" type="number" min="0" step="0.000001" value={priceForm.out}
+                      onChange={(e) => setPriceForm({ ...priceForm, out: e.target.value })}
+                      className="mt-1 w-full rounded-control border border-border bg-surface px-3 py-2 text-sm text-ink" />
+                  </div>
+                  {priceForm.id !== null && (
+                    <div>
+                      <label className="text-sm text-secondary" htmlFor="price-active">{T("priceStatus")}</label>
+                      <select id="price-active" value={priceForm.is_active ? "1" : "0"}
+                        onChange={(e) => setPriceForm({ ...priceForm, is_active: e.target.value === "1" })}
+                        className="mt-1 w-full rounded-control border border-border bg-surface px-3 py-2 text-sm text-ink">
+                        <option value="1">{T("priceActive")}</option>
+                        <option value="0">{T("priceInactive")}</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+                <div className="mt-5 flex gap-3">
+                  <Button onClick={savePrice}>{T("savePrice")}</Button>
+                  <Button variant="secondary" onClick={() => setPriceForm(null)}>{T("cancel")}</Button>
+                </div>
+              </Card>
+            )}
+
+            {history.length > 0 && (
+              <Card variant="editorial" className="p-6">
+                <h2 className="text-lg font-semibold text-ink">{T("history")}</h2>
+                <div className="mt-4 overflow-x-auto">
+                  <table className="w-full min-w-[720px] text-sm">
+                    <thead><tr className="border-b border-border text-left text-caption text-secondary">
+                      <th className="px-3 py-2">{T("apiId")}</th>
+                      <th className="px-3 py-2">{T("cachedInputPrice")}</th>
+                      <th className="px-3 py-2">{T("missInputPrice")}</th>
+                      <th className="px-3 py-2">{T("outputPrice")}</th>
+                      <th className="px-3 py-2">{T("priceStatus")}</th>
+                      <th className="px-3 py-2">{T("version")}</th>
+                      <th className="px-3 py-2">{T("updatedBy")}</th>
+                      <th className="px-5 py-2">{T("updatedAt")}</th>
+                    </tr></thead>
+                    <tbody>
+                      {history.map((row, index) => (
+                        <tr key={`${row.model_api_id}-${row.version}-${index}`} className="border-b border-border last:border-none">
+                          <td className="px-3 py-2 font-mono text-xs text-secondary">{row.model_api_id}</td>
+                          <td className="px-3 py-2 text-secondary">{usd1m(row.cached_input_price_micros)}</td>
+                          <td className="px-3 py-2 text-secondary">{usd1m(row.input_miss_price_micros)}</td>
+                          <td className="px-3 py-2 text-secondary">{usd1m(row.output_price_micros)}</td>
+                          <td className="px-3 py-2 text-secondary">{row.is_active ? T("priceActive") : T("priceInactive")}</td>
+                          <td className="px-3 py-2 text-secondary">{row.version}</td>
+                          <td className="px-3 py-2 text-secondary">{row.changed_by_email ?? "—"}</td>
+                          <td className="px-5 py-2 text-xs text-secondary">{row.changed_at ? row.changed_at.slice(0, 16).replace("T", " ") : "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            )}
 
             <Card variant="editorial" className="p-6">
               <h2 className="text-lg font-semibold text-ink">{T("summary")}</h2>
